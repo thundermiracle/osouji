@@ -21,7 +21,7 @@ interface PendingClean {
 
 export default function App() {
   const cleanup = useCleanup();
-  const [view, setView] = useHashView();
+  const [view, setView, backToOverview] = useHashView();
   const [pending, setPending] = useState<PendingClean | null>(null);
   const [sidebarCollapsed, toggleSidebar] = useSidebarCollapsed();
   const home = cleanup.environment?.home ?? "";
@@ -38,12 +38,12 @@ export default function App() {
         toggleSidebar();
       } else if (isBack(event) && view !== "overview") {
         event.preventDefault();
-        setView("overview");
+        backToOverview();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [pending, view, setView, toggleSidebar]);
+  }, [pending, view, backToOverview, toggleSidebar]);
 
   // The action bar acts on what's checked in the category on screen, or everywhere on the overview.
   const chosen = useMemo(
@@ -85,30 +85,34 @@ export default function App() {
         onToggleCollapsed={toggleSidebar}
       />
       <main className="relative flex min-w-0 flex-1 flex-col">
-        {view === "overview" ? (
-          <OverviewPane
-            environment={cleanup.environment}
-            categories={cleanup.categories}
-            selection={cleanup.selection}
-            scanning={scanning}
-            onOpen={setView}
-          />
-        ) : (
-          <CategoryPane
-            key={view}
-            category={view}
-            state={cleanup.categories[view]}
-            selected={cleanup.selection[view]}
-            home={home}
-            busy={cleanup.cleaning}
-            onToggle={(id) => cleanup.toggle(view, id)}
-            onSelect={(ids) => cleanup.select(view, ids)}
-            onRescan={() => void cleanup.scanCategory(view)}
-            onReveal={reveal}
-            onOpenSettings={openSettings}
-            onBack={() => setView("overview")}
-          />
-        )}
+        {/* The part that slides when a page opens or closes (see App.css). It needs its own
+            background, or the page underneath shows through the one sliding over it. */}
+        <div className="flex min-h-0 flex-1 flex-col bg-white [view-transition-name:page] dark:bg-zinc-900">
+          {view === "overview" ? (
+            <OverviewPane
+              environment={cleanup.environment}
+              categories={cleanup.categories}
+              selection={cleanup.selection}
+              scanning={scanning}
+              onOpen={setView}
+            />
+          ) : (
+            <CategoryPane
+              key={view}
+              category={view}
+              state={cleanup.categories[view]}
+              selected={cleanup.selection[view]}
+              home={home}
+              busy={cleanup.cleaning}
+              onToggle={(id) => cleanup.toggle(view, id)}
+              onSelect={(ids) => cleanup.select(view, ids)}
+              onRescan={() => void cleanup.scanCategory(view)}
+              onReveal={reveal}
+              onOpenSettings={openSettings}
+              onBack={backToOverview}
+            />
+          )}
+        </div>
         {cleanup.outcome && (
           <ResultToast outcome={cleanup.outcome} onDismiss={cleanup.dismissOutcome} />
         )}

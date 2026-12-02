@@ -25,3 +25,88 @@ body {
   -webkit-user-select: none;
   user-select: none;
 }
+
+/*
+ * Page transitions (features/pageTransition.ts). Only the page area, named "page", moves; the
+ * sidebar and the action bar change in place. Opening a category slides it in from the right
+ * over the overview, as iOS pushes a screen; going back reverses that, matching the swipe.
+ */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+/* Keeps the sliding pages inside the page area instead of over the sidebar. */
+::view-transition-group(page) {
+  overflow: clip;
+}
+
+:root {
+  --page-push: 360ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  --page-fade: 160ms ease-out both;
+}
+
+:root[data-page-transition="forward"]::view-transition-old(page) {
+  animation: var(--page-push) page-recede-left;
+}
+
+:root[data-page-transition="forward"]::view-transition-new(page) {
+  animation: var(--page-push) page-enter-from-right;
+  box-shadow: -12px 0 32px rgb(0 0 0 / 0.12);
+}
+
+:root[data-page-transition="back"]::view-transition-old(page) {
+  z-index: 1;
+  animation: var(--page-push) page-leave-right;
+  box-shadow: -12px 0 32px rgb(0 0 0 / 0.12);
+}
+
+:root[data-page-transition="back"]::view-transition-new(page) {
+  animation: var(--page-push) page-return-from-left;
+}
+
+:root[data-page-transition="lateral"]::view-transition-old(page) {
+  animation: var(--page-fade) page-fade-out;
+}
+
+:root[data-page-transition="lateral"]::view-transition-new(page) {
+  animation: var(--page-fade) page-fade-in;
+}
+
+@keyframes page-enter-from-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes page-recede-left {
+  to {
+    transform: translateX(-25%);
+    opacity: 0.6;
+  }
+}
+
+@keyframes page-leave-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes page-return-from-left {
+  from {
+    transform: translateX(-25%);
+    opacity: 0.6;
+  }
+}
+
+@keyframes page-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes page-fade-in {
+  from {
+    opacity: 0;
+  }
+}
