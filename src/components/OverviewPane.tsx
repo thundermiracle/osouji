@@ -22,19 +22,24 @@ export function OverviewPane({
   scanning,
   onOpen,
 }: OverviewPaneProps) {
-  // Installed apps aren't junk, so they don't count toward what was found.
-  const all = CATEGORY_IDS.filter((id) => !CATEGORY_INFO[id].notJunk).flatMap(
-    (id) => categories[id].scan?.items ?? [],
-  );
-  const chosen = CATEGORY_IDS.flatMap((id) =>
-    selectedItems(categories[id].scan?.items ?? [], selection[id]),
-  );
+  // Installed apps aren't junk, so they don't count toward what was found, nor toward the part
+  // of it that's checked; checked apps are mentioned on their own.
+  const excluded = CATEGORY_IDS.filter((id) => CATEGORY_INFO[id].notJunk);
+  const junk = CATEGORY_IDS.filter((id) => !CATEGORY_INFO[id].notJunk);
+  const excludedTitles = excluded.map((id) => CATEGORY_INFO[id].title).join("・");
+  const checked = (id: CategoryId) =>
+    selectedItems(categories[id].scan?.items ?? [], selection[id]);
+  const all = junk.flatMap((id) => categories[id].scan?.items ?? []);
+  const chosen = junk.flatMap(checked);
+  const chosenExcluded = excluded.flatMap(checked);
   const chosenBytes = totalBytes(chosen);
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <header data-tauri-drag-region className="px-8 pt-12 pb-7">
-        <p className="text-[13px] font-medium text-zinc-500">見つかった不要ファイル</p>
+        <p className="text-[13px] font-medium text-zinc-500">
+          見つかった不要ファイル（{excludedTitles}を除く）
+        </p>
         <div className="mt-1 flex items-baseline gap-3">
           <span className="text-[40px] leading-none font-semibold tracking-tight tabular-nums">
             {formatBytes(totalBytes(all))}
@@ -51,9 +56,25 @@ export function OverviewPane({
           <b className="font-semibold text-zinc-800 dark:text-zinc-100">
             {formatBytes(chosenBytes)}（{formatCount(chosen.length)} 項目）
           </b>
-          をおすすめとして選択しています。中身を確かめるときはカテゴリを開いてください。
+          をおすすめとして選択しています。
+          {chosenExcluded.length > 0 && (
+            <>
+              ほかに{excludedTitles}で
+              <b className="font-semibold text-zinc-800 dark:text-zinc-100">
+                {formatBytes(totalBytes(chosenExcluded))}（{formatCount(chosenExcluded.length)}{" "}
+                項目）
+              </b>
+              を選択しています。
+            </>
+          )}
+          中身を確かめるときはカテゴリを開いてください。
         </p>
-        {environment?.disk && <DiskBar disk={environment.disk} selectedBytes={chosenBytes} />}
+        {environment?.disk && (
+          <DiskBar
+            disk={environment.disk}
+            selectedBytes={chosenBytes + totalBytes(chosenExcluded)}
+          />
+        )}
       </header>
       <section className="space-y-2 px-8 pb-8">
         {CATEGORY_IDS.map((id) => (
