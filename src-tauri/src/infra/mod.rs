@@ -1,7 +1,10 @@
 pub mod added_time;
+pub mod app_bundle;
 pub mod disk_usage;
 pub mod environment;
 pub mod listing;
+pub mod processes;
 pub mod project_walker;
 pub mod remover;
+pub mod spotlight;
 pub mod volume;

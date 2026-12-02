@@ -1,6 +1,12 @@
 // What the Rust commands send and receive; field names follow their serde camelCase output.
 
-export type CategoryId = "appCaches" | "devCaches" | "logs" | "projectArtifacts" | "downloads";
+export type CategoryId =
+  | "appCaches"
+  | "devCaches"
+  | "logs"
+  | "projectArtifacts"
+  | "downloads"
+  | "applications";
 export type ItemHint =
   | "appleService"
   | "keepsState"
@@ -10,10 +16,22 @@ export type ItemHint =
   | "readOnlyFiles"
   | "largeDownloads"
   | "installer"
-  | "partialDownload";
+  | "partialDownload"
+  | "appleApp"
+  | "appRunning"
+  | "appNeedsAdmin"
+  | "appOtherAccount";
 export type ScanIssue = "rootMissing" | "permissionDenied";
 export type DeleteMode = "trash" | "permanent";
-export type FailureReason = "notScanned" | "refused" | "missing" | "permissionDenied" | "failed";
+export type FailureReason =
+  | "notScanned"
+  | "refused"
+  | "missing"
+  | "permissionDenied"
+  | "running"
+  | "notRemovable"
+  | "relatedNotRemoved"
+  | "failed";
 
 export interface CleanupItem {
   id: string;
@@ -24,13 +42,23 @@ export interface CleanupItem {
   project: string | null;
   /** The tool that keeps this cache, for dev caches. */
   tool: string | null;
+  /** For apps: the bundle identifier and version from Info.plist. */
+  bundleId: string | null;
+  version: string | null;
+  /** For apps: the files the app keeps in ~/Library, removed with it when the user agrees. */
+  related: string[];
+  relatedBytes: number;
   sizeBytes: number;
   fileCount: number;
   /** The newest modification time of anything inside, in milliseconds since the Unix epoch. */
   lastModifiedMs: number | null;
   /** When it was put in its folder (Finder's "Date Added"), for downloads. */
   addedMs: number | null;
+  /** When the app was last opened, as Spotlight records it, for apps. */
+  lastUsedMs: number | null;
   defaultSelected: boolean;
+  /** Whether it may be removed at all; apps that are running or not the user's may not. */
+  removable: boolean;
   hint: ItemHint | null;
 }
 
@@ -49,7 +77,7 @@ export interface DiskSpace {
 export interface EnvironmentInfo {
   home: string;
   projectRoots: string[];
-  /** Whether OSOUJI_HOME or OSOUJI_PROJECT_ROOTS points the app at a test folder. */
+  /** Whether OSOUJI_HOME or another OSOUJI_* variable points the app at a test folder. */
   fixtureMode: boolean;
   disk: DiskSpace | null;
 }

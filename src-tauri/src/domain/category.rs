@@ -16,15 +16,20 @@ pub enum CategoryId {
     ProjectArtifacts,
     /// Files and folders directly inside `~/Downloads`.
     Downloads,
+    /// App bundles in the application folders, with the files each keeps in `~/Library`.
+    Applications,
 }
 
 impl CategoryId {
     /// Whether an item starts out checked. Only caches and logs do, and only when nothing about
-    /// the item calls for a second look; project folders and downloads are always the user's call.
+    /// the item calls for a second look; project folders, downloads and apps are always the
+    /// user's call.
     pub fn preselects(self, hint: Option<ItemHint>) -> bool {
         match self {
             CategoryId::AppCaches | CategoryId::DevCaches | CategoryId::Logs => hint.is_none(),
-            CategoryId::ProjectArtifacts | CategoryId::Downloads => false,
+            CategoryId::ProjectArtifacts | CategoryId::Downloads | CategoryId::Applications => {
+                false
+            }
         }
     }
 }
@@ -58,6 +63,7 @@ mod tests {
             (CategoryId::Logs, "logs"),
             (CategoryId::ProjectArtifacts, "projectArtifacts"),
             (CategoryId::Downloads, "downloads"),
+            (CategoryId::Applications, "applications"),
         ] {
             let json = format!("\"{name}\"");
             assert_eq!(serde_json::to_string(&category).expect("serialize"), json);

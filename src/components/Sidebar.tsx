@@ -42,7 +42,8 @@ export function Sidebar({
   onRescan,
   onToggleCollapsed,
 }: SidebarProps) {
-  const found = CATEGORY_IDS.reduce(
+  // Installed apps aren't junk, so they don't count toward what was found.
+  const found = CATEGORY_IDS.filter((id) => !CATEGORY_INFO[id].notJunk).reduce(
     (sum, id) => sum + totalBytes(categories[id].scan?.items ?? []),
     0,
   );

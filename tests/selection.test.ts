@@ -7,6 +7,7 @@ import {
   emptySelection,
   idsOlderThan,
   idsWithHint,
+  removableItems,
   selectedItems,
   sortItems,
   toggled,
@@ -23,15 +24,48 @@ function item(path: string, overrides: Partial<CleanupItem> = {}): CleanupItem {
     name: path.slice(path.lastIndexOf("/") + 1),
     project: null,
     tool: null,
+    bundleId: null,
+    version: null,
+    related: [],
+    relatedBytes: 0,
     sizeBytes: 1_000,
     fileCount: 1,
     lastModifiedMs: null,
     addedMs: null,
+    lastUsedMs: null,
     defaultSelected: true,
+    removable: true,
     hint: null,
     ...overrides,
   };
 }
+
+describe("apps", () => {
+  const now = Date.UTC(2026, 11, 2);
+  const apps = [
+    item("/Applications/Old.app", {
+      category: "applications",
+      lastUsedMs: now - 200 * DAY_MS,
+    }),
+    item("/Applications/OldButRunning.app", {
+      category: "applications",
+      lastUsedMs: now - 200 * DAY_MS,
+      removable: false,
+      hint: "appRunning",
+    }),
+    item("/Applications/Recent.app", { category: "applications", lastUsedMs: now - DAY_MS }),
+    item("/Applications/NeverOpened.app", { category: "applications", lastUsedMs: null }),
+  ];
+
+  it("picks unused apps among the removable ones only, never the undated", () => {
+    const picked = idsOlderThan(removableItems(apps), 90, now, dateColumn("applications").of);
+    expect(picked).toEqual(["/Applications/Old.app"]);
+  });
+
+  it("names apps without .app", () => {
+    expect(itemTitle(apps[0])).toBe("Old");
+  });
+});
 
 describe("selection", () => {
   it("starts from the items the scan preselected", () => {

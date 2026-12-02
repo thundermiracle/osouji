@@ -3,7 +3,13 @@ import type { ReactNode } from "react";
 import type { CategoryId, CleanupItem } from "../backend/contracts";
 import { CATEGORY_INFO, dateColumn, issueMessage } from "../features/categories";
 import { formatBytes, formatCount, shortenHome } from "../features/format";
-import { defaultIds, idsOlderThan, idsWithHint, totalBytes } from "../features/selection";
+import {
+  defaultIds,
+  idsOlderThan,
+  idsWithHint,
+  removableItems,
+  totalBytes,
+} from "../features/selection";
 import type { CategoryState } from "../features/useCleanup";
 import { ItemTable } from "./ItemTable";
 import { Button } from "./ui/Button";
@@ -14,9 +20,12 @@ import { Spinner } from "./ui/Spinner";
 const STALE_PROJECT_DAYS = 30;
 /** Downloads added this long ago are what the quick-select button picks. */
 const OLD_DOWNLOAD_DAYS = 90;
+/** Apps not opened this long are what the quick-select button picks. */
+const UNUSED_APP_DAYS = 90;
 
 interface QuickSelect {
   label: string;
+  /** Picks from the items that can be checked at all. */
   ids: (items: readonly CleanupItem[], now: number) => Iterable<string>;
 }
 
@@ -40,6 +49,13 @@ function quickSelects(category: CategoryId): QuickSelect[] {
         {
           label: `${OLD_DOWNLOAD_DAYS}日以上前に追加したものを選択`,
           ids: (items, now) => idsOlderThan(items, OLD_DOWNLOAD_DAYS, now, dateOf),
+        },
+      ];
+    case "applications":
+      return [
+        {
+          label: `${UNUSED_APP_DAYS}日以上使っていないものを選択`,
+          ids: (items, now) => idsOlderThan(items, UNUSED_APP_DAYS, now, dateOf),
         },
       ];
     default:
@@ -77,6 +93,8 @@ export function CategoryPane({
   const info = CATEGORY_INFO[category];
   const date = dateColumn(category);
   const items = state.scan?.items ?? [];
+  // The select buttons only ever pick what can be checked: a running app, say, can't.
+  const checkable = removableItems(items);
   const scanning = state.status === "scanning";
   const now = Date.now();
   const roots = (state.scan?.roots ?? []).map((root) => shortenHome(root, home)).join("、");
@@ -124,8 +142,8 @@ export function CategoryPane({
         <div className="mt-3.5 flex flex-wrap items-center gap-2">
           <Button
             size="sm"
-            onClick={() => onSelect(items.map((item) => item.id))}
-            disabled={busy || items.length === 0}
+            onClick={() => onSelect(checkable.map((item) => item.id))}
+            disabled={busy || checkable.length === 0}
           >
             すべて選択
           </Button>
@@ -136,8 +154,8 @@ export function CategoryPane({
             <Button
               key={quick.label}
               size="sm"
-              onClick={() => onSelect(quick.ids(items, now))}
-              disabled={busy || items.length === 0}
+              onClick={() => onSelect(quick.ids(checkable, now))}
+              disabled={busy || checkable.length === 0}
             >
               {quick.label}
             </Button>

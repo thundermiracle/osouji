@@ -24,26 +24,35 @@ pub struct Environment {
     pub fixture_mode: bool,
 }
 
-/// Where to scan. `OSOUJI_HOME` replaces the home folder and `OSOUJI_PROJECT_ROOTS`
-/// (colon-separated) the project folders, so the app can be tried on a throwaway folder.
+/// Where to scan. `OSOUJI_HOME` replaces the home folder, and `OSOUJI_PROJECT_ROOTS` and
+/// `OSOUJI_APPLICATION_ROOTS` (colon-separated) the project and application folders, so the
+/// app can be tried on a throwaway folder. With a stand-in home, apps are looked for only in
+/// its `Applications`, never in the real `/Applications`.
 pub fn resolve(own_identifier: &str) -> Environment {
     let home_override = non_empty_var("OSOUJI_HOME");
     let roots_override = non_empty_var("OSOUJI_PROJECT_ROOTS");
-    let fixture_mode = home_override.is_some() || roots_override.is_some();
+    let apps_override = non_empty_var("OSOUJI_APPLICATION_ROOTS");
+    let fixture_mode =
+        home_override.is_some() || roots_override.is_some() || apps_override.is_some();
+    let stand_in_home = home_override.is_some();
     let home = home_override
         .map(PathBuf::from)
         .or_else(env::home_dir)
         .unwrap_or_else(|| PathBuf::from("/var/empty"));
     let project_roots = match roots_override {
-        Some(value) => env::split_paths(&value)
-            .filter(|path| path.is_absolute())
-            .collect(),
+        Some(value) => absolute_paths(&value),
         None => default_project_roots(&home),
+    };
+    let application_roots = match apps_override {
+        Some(value) => absolute_paths(&value),
+        None if stand_in_home => vec![home.join("Applications")],
+        None => vec![PathBuf::from("/Applications"), home.join("Applications")],
     };
     Environment {
         roots: ScanRoots {
             home,
             project_roots,
+            application_roots,
             own_identifier: own_identifier.to_owned(),
         },
         fixture_mode,
@@ -52,6 +61,12 @@ pub fn resolve(own_identifier: &str) -> Environment {
 
 fn non_empty_var(name: &str) -> Option<OsString> {
     env::var_os(name).filter(|value| !value.is_empty())
+}
+
+fn absolute_paths(value: &OsString) -> Vec<PathBuf> {
+    env::split_paths(value)
+        .filter(|path| path.is_absolute())
+        .collect()
 }
 
 /// The usual project folders that exist under `home`, once each even when two names lead to

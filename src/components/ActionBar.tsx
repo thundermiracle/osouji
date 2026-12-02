@@ -10,10 +10,12 @@ interface ActionBarProps {
   scope: "all" | "category";
   items: readonly CleanupItem[];
   busy: boolean;
+  /** Offers 完全に削除; apps always go to the Trash, so their page doesn't. */
+  allowPermanent: boolean;
   onRequest: (mode: DeleteMode) => void;
 }
 
-export function ActionBar({ scope, items, busy, onRequest }: ActionBarProps) {
+export function ActionBar({ scope, items, busy, allowPermanent, onRequest }: ActionBarProps) {
   const none = items.length === 0;
 
   return (
@@ -42,13 +44,15 @@ export function ActionBar({ scope, items, busy, onRequest }: ActionBarProps) {
             処理中…
           </span>
         )}
-        <Button
-          variant="ghostDanger"
-          disabled={none || busy}
-          onClick={() => onRequest("permanent")}
-        >
-          完全に削除…
-        </Button>
+        {allowPermanent && (
+          <Button
+            variant="ghostDanger"
+            disabled={none || busy}
+            onClick={() => onRequest("permanent")}
+          >
+            完全に削除…
+          </Button>
+        )}
         <Button variant="primary" disabled={none || busy} onClick={() => onRequest("trash")}>
           <Trash className="size-4" aria-hidden />
           ゴミ箱に入れる…

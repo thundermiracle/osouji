@@ -1,12 +1,14 @@
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-use crate::application::{CategoryScan, ScanRoots};
+use crate::application::{AppProbe, CategoryScan, ScanRoots};
 use crate::domain::{CategoryId, CleanupItem};
 
-/// A throwaway folder standing in for the home folder, with projects under `Code`.
+/// A throwaway folder standing in for the home folder, with projects under `Code` and apps
+/// under `Applications`.
 pub struct Fixture {
     dir: TempDir,
 }
@@ -37,6 +39,19 @@ impl Fixture {
         fs::create_dir_all(self.path(relative)).expect("create folder");
     }
 
+    /// Writes a minimal app bundle: an XML Info.plist and an executable of `bytes` bytes.
+    pub fn app(&self, relative: &str, bundle_id: &str, name: &str, bytes: usize) {
+        let mut dictionary = plist::Dictionary::new();
+        dictionary.insert("CFBundleIdentifier".into(), bundle_id.into());
+        dictionary.insert("CFBundleName".into(), name.into());
+        dictionary.insert("CFBundleShortVersionString".into(), "1.0".into());
+        self.dir(&format!("{relative}/Contents"));
+        plist::Value::Dictionary(dictionary)
+            .to_file_xml(self.path(&format!("{relative}/Contents/Info.plist")))
+            .expect("write Info.plist");
+        self.file(&format!("{relative}/Contents/MacOS/{name}"), bytes);
+    }
+
     pub fn exists(&self, relative: &str) -> bool {
         fs::symlink_metadata(self.path(relative)).is_ok()
     }
@@ -54,8 +69,39 @@ impl Fixture {
         ScanRoots {
             home: self.path(""),
             project_roots: vec![self.path("Code")],
+            application_roots: vec![self.path("Applications")],
             own_identifier: "com.example.osouji".into(),
         }
+    }
+}
+
+/// The running system as a test wants it: whose uid this is, and what runs (`None` when `ps`
+/// is to fail).
+pub struct FakeProbe {
+    pub uid: u32,
+    pub running: Option<Vec<PathBuf>>,
+}
+
+impl FakeProbe {
+    /// This test's own uid, with nothing running.
+    pub fn mine() -> Self {
+        Self {
+            // SAFETY: getuid takes nothing and cannot fail.
+            uid: unsafe { libc::getuid() },
+            running: Some(Vec::new()),
+        }
+    }
+}
+
+impl AppProbe for FakeProbe {
+    fn my_uid(&self) -> u32 {
+        self.uid
+    }
+
+    fn running_executables(&self) -> io::Result<Vec<PathBuf>> {
+        self.running
+            .clone()
+            .ok_or_else(|| io::Error::other("ps failed"))
     }
 }
 
@@ -78,11 +124,17 @@ pub fn unscanned_item(category: CategoryId, path: &str) -> CleanupItem {
             .unwrap_or_default(),
         project: None,
         tool: None,
+        bundle_id: None,
+        version: None,
+        related: Vec::new(),
+        related_bytes: 0,
         size_bytes: 4_000,
         file_count: 1,
         last_modified_ms: None,
         added_ms: None,
+        last_used_ms: None,
         default_selected: true,
+        removable: true,
         hint: None,
     }
 }

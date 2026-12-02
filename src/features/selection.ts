@@ -11,12 +11,18 @@ export function emptySelection(): Selection {
     logs: new Set(),
     projectArtifacts: new Set(),
     downloads: new Set(),
+    applications: new Set(),
   };
 }
 
 /** The ids a fresh scan starts with checked. */
 export function defaultIds(items: readonly CleanupItem[]): Set<string> {
   return new Set(items.filter((item) => item.defaultSelected).map((item) => item.id));
+}
+
+/** The items that can be checked at all; a running app, say, can't. */
+export function removableItems(items: readonly CleanupItem[]): CleanupItem[] {
+  return items.filter((item) => item.removable);
 }
 
 export function withCategory(

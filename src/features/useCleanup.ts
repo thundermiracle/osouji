@@ -129,7 +129,7 @@ export function useCleanup() {
   }, []);
 
   const clean = useCallback(
-    async (items: readonly CleanupItem[], mode: DeleteMode) => {
+    async (items: readonly CleanupItem[], mode: DeleteMode, includeRelated: boolean) => {
       setCleaning(true);
       setOutcome(null);
       const byId = new Map(items.map((item) => [item.id, item]));
@@ -137,6 +137,7 @@ export function useCleanup() {
         const report = await backend.cleanItems(
           items.map((item) => item.id),
           mode,
+          includeRelated,
         );
         const removed = new Set(report.removed.map((item) => item.id));
         setCategories((previous) => withoutItems(previous, removed));

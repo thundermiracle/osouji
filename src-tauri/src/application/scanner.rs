@@ -4,9 +4,11 @@ use std::path::{Path, PathBuf};
 use rayon::prelude::*;
 use serde::Serialize;
 
+use super::apps::{self, AppProbe};
 use super::{ScanRoots, dev_caches};
 use crate::domain::{CategoryId, CleanupItem, ItemHint, cache_hint, download_hint, library_cache};
-use crate::infra::{added_time, disk_usage, listing, project_walker};
+use crate::infra::processes::SystemProbe;
+use crate::infra::{added_time, disk_usage, listing, project_walker, spotlight};
 
 /// Why a category came back empty or incomplete.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -34,11 +36,25 @@ struct Candidate {
     project: Option<PathBuf>,
     tool: Option<&'static str>,
     hint: Option<ItemHint>,
+    app: Option<AppDetails>,
+}
+
+/// What an app candidate carries besides its bundle.
+struct AppDetails {
+    bundle_id: String,
+    version: Option<String>,
+    related: Vec<PathBuf>,
+    last_used_ms: Option<i64>,
 }
 
 /// Finds what `category` could clean and measures each item, largest first. Items that take
 /// no space, or whose paths aren't valid UTF-8, are left out.
 pub fn scan(category: CategoryId, roots: &ScanRoots) -> CategoryScan {
+    scan_with(category, roots, &SystemProbe)
+}
+
+/// `scan`, asking `probe` which processes run and who this is.
+pub fn scan_with(category: CategoryId, roots: &ScanRoots, probe: &dyn AppProbe) -> CategoryScan {
     let (candidates, issue) = match category {
         // Dev tools' folders in Caches are listed with the dev caches instead.
         CategoryId::AppCaches => entries_in(
@@ -51,6 +67,7 @@ pub fn scan(category: CategoryId, roots: &ScanRoots) -> CategoryScan {
         CategoryId::Logs => entries_in(&roots.logs_dir(), roots, |_| true, |_| None),
         CategoryId::ProjectArtifacts => project_artifacts(&roots.project_roots),
         CategoryId::Downloads => entries_in(&roots.downloads_dir(), roots, |_| true, download_hint),
+        CategoryId::Applications => (app_candidates(roots, probe), None),
     };
     let mut items: Vec<CleanupItem> = candidates
         .into_par_iter()
@@ -97,6 +114,7 @@ fn entries_in(
                 project: None,
                 tool: None,
                 hint,
+                app: None,
             })
         })
         .collect();
@@ -111,6 +129,30 @@ fn dev_cache_candidates(roots: &ScanRoots) -> Vec<Candidate> {
             project: None,
             tool: cache.tool,
             hint: cache.hint,
+            app: None,
+        })
+        .collect()
+}
+
+fn app_candidates(roots: &ScanRoots, probe: &dyn AppProbe) -> Vec<Candidate> {
+    let found = apps::find(roots, probe);
+    let paths: Vec<&Path> = found.iter().map(|app| app.path.as_path()).collect();
+    // One mdls run for every app; asking app by app would take a process each.
+    let last_used = spotlight::last_used_ms(&paths);
+    found
+        .into_iter()
+        .zip(last_used)
+        .map(|(app, last_used_ms)| Candidate {
+            path: app.path,
+            project: None,
+            tool: None,
+            hint: app.block,
+            app: Some(AppDetails {
+                bundle_id: app.info.id,
+                version: app.info.version,
+                related: app.related,
+                last_used_ms,
+            }),
         })
         .collect()
 }
@@ -128,6 +170,7 @@ fn project_artifacts(project_roots: &[PathBuf]) -> (Vec<Candidate>, Option<ScanI
             path,
             tool: None,
             hint: rule.hint,
+            app: None,
         })
         .collect();
     (candidates, None)
@@ -155,6 +198,29 @@ fn measure(category: CategoryId, candidate: Candidate) -> Option<CleanupItem> {
         CategoryId::Downloads => added_time::date_added_ms(&candidate.path),
         _ => None,
     };
+    // An app is removable only when nothing blocks it; everything else always is.
+    let removable = candidate.app.is_none() || candidate.hint.is_none();
+    let (bundle_id, version, related, related_bytes, last_used_ms) = match candidate.app {
+        Some(app) => {
+            let related: Vec<String> = app
+                .related
+                .iter()
+                .filter_map(|path| path.to_str().map(str::to_owned))
+                .collect();
+            let related_bytes = related
+                .iter()
+                .map(|path| disk_usage::measure(Path::new(path)).bytes)
+                .sum();
+            (
+                Some(app.bundle_id),
+                app.version,
+                related,
+                related_bytes,
+                app.last_used_ms,
+            )
+        }
+        None => (None, None, Vec::new(), 0, None),
+    };
     Some(CleanupItem {
         id: path.clone(),
         category,
@@ -162,11 +228,17 @@ fn measure(category: CategoryId, candidate: Candidate) -> Option<CleanupItem> {
         name,
         project,
         tool: candidate.tool.map(str::to_owned),
+        bundle_id,
+        version,
+        related,
+        related_bytes,
         size_bytes: usage.bytes,
         file_count: usage.files,
         last_modified_ms: usage.newest_modified_ms,
         added_ms,
+        last_used_ms,
         default_selected: category.preselects(candidate.hint),
+        removable,
         hint: candidate.hint,
     })
 }
@@ -174,7 +246,7 @@ fn measure(category: CategoryId, candidate: Candidate) -> Option<CleanupItem> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{Fixture, item_named};
+    use crate::test_support::{FakeProbe, Fixture, item_named};
 
     fn by_relative_path(fixture: &Fixture, scan: &CategoryScan) -> Vec<String> {
         let mut paths: Vec<String> = scan
@@ -377,6 +449,35 @@ mod tests {
         assert_eq!(scan.issue, Some(ScanIssue::RootMissing));
     }
 
+    #[test]
+    fn lists_apps_unchecked_with_their_leftovers_beside_them() {
+        let fixture = Fixture::new();
+        fixture.app("Applications/Foo.app", "com.example.foo", "Foo", 20_000);
+        fixture.file("Library/Application Support/Foo/data.db", 8_000);
+        fixture.file("Library/Caches/com.example.foo/cache", 4_000);
+        fixture.app("Applications/Busy.app", "com.example.busy", "Busy", 9_000);
+        let probe = FakeProbe {
+            running: Some(vec![
+                fixture.path("Applications/Busy.app/Contents/MacOS/Busy"),
+            ]),
+            ..FakeProbe::mine()
+        };
+
+        let scan = scan_with(CategoryId::Applications, &fixture.roots(), &probe);
+
+        let foo = item_named(&scan, "Foo.app");
+        assert_eq!(foo.bundle_id.as_deref(), Some("com.example.foo"));
+        assert_eq!(foo.version.as_deref(), Some("1.0"));
+        assert_eq!(foo.related.len(), 2);
+        assert!(foo.related_bytes >= 12_000);
+        assert!(foo.size_bytes >= 20_000, "the bundle only, leftovers apart");
+        assert!(foo.removable);
+        assert!(!foo.default_selected);
+        let busy = item_named(&scan, "Busy.app");
+        assert!(!busy.removable);
+        assert_eq!(busy.hint, Some(ItemHint::AppRunning));
+    }
+
     /// Scans this Mac's real home folder and prints what it found, removing nothing:
     /// `cargo test --release -- --ignored --nocapture scans_this_mac`. Downloads is left out:
     /// reading it from a terminal makes macOS ask that terminal for access.
@@ -389,6 +490,7 @@ mod tests {
             CategoryId::DevCaches,
             CategoryId::Logs,
             CategoryId::ProjectArtifacts,
+            CategoryId::Applications,
         ] {
             let started = std::time::Instant::now();
             let scan = scan(category, &environment.roots);

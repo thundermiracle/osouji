@@ -24,6 +24,7 @@ const SCAN_DELAY_MS: Record<CategoryId, number> = {
   logs: 400,
   projectArtifacts: 1_400,
   downloads: 700,
+  applications: 1_000,
 };
 
 const environment: EnvironmentInfo = {
@@ -40,7 +41,17 @@ interface Demo {
   tool?: string;
   /** For a single file; folders get a count that grows with their size. */
   files?: number;
+  /** For apps. */
+  bundleId?: string;
+  related?: string[];
+  relatedBytes?: number;
 }
+
+const UNCHECKED_CATEGORIES: readonly CategoryId[] = [
+  "projectArtifacts",
+  "downloads",
+  "applications",
+];
 
 function cleanupItem(
   category: CategoryId,
@@ -50,6 +61,7 @@ function cleanupItem(
 ): CleanupItem {
   const hint = demo.hint ?? null;
   const date = Date.now() - demo.daysAgo * DAY_MS;
+  const app = category === "applications";
   return {
     id: path,
     category,
@@ -57,11 +69,18 @@ function cleanupItem(
     name: path.slice(path.lastIndexOf("/") + 1),
     project: demo.project ?? null,
     tool: demo.tool ?? null,
+    bundleId: demo.bundleId ?? null,
+    version: app ? "2.4.1" : null,
+    related: demo.related ?? [],
+    relatedBytes: demo.relatedBytes ?? 0,
     sizeBytes: Math.round(sizeBytes),
     fileCount: demo.files ?? Math.max(1, Math.round(sizeBytes / 48_000)),
     lastModifiedMs: date,
     addedMs: category === "downloads" ? date : null,
-    defaultSelected: category !== "projectArtifacts" && category !== "downloads" && hint === null,
+    lastUsedMs: app ? date : null,
+    defaultSelected: !UNCHECKED_CATEGORIES.includes(category) && hint === null,
+    // Every hint on an app says why it can't be removed.
+    removable: !app || hint === null,
     hint,
   };
 }
@@ -92,6 +111,22 @@ const download = (name: string, size: number, daysAgo: number, hint?: ItemHint) 
     daysAgo,
     hint,
     files: name.includes(".") ? 1 : undefined,
+  });
+
+const app = (
+  name: string,
+  bundleId: string,
+  size: number,
+  daysAgo: number,
+  hint?: ItemHint,
+  leftovers: [string, number][] = [],
+) =>
+  cleanupItem("applications", `/Applications/${name}.app`, size, {
+    daysAgo,
+    hint,
+    bundleId,
+    related: leftovers.map(([path]) => `${HOME}/Library/${path}`),
+    relatedBytes: leftovers.reduce((sum, [, bytes]) => sum + bytes, 0),
   });
 
 const items: Record<CategoryId, CleanupItem[]> = {
@@ -141,6 +176,26 @@ const items: Record<CategoryId, CleanupItem[]> = {
     download("スクリーンショット", 45 * MB, 3),
     download("確定申告2025.pdf", 2 * MB, 280),
   ],
+  applications: [
+    app("Docker", "com.docker.docker", 1.8 * GB, 140, undefined, [
+      ["Application Support/Docker Desktop", 420 * MB],
+      ["Caches/com.docker.docker", 96 * MB],
+      ["Preferences/com.docker.docker.plist", 4_000],
+    ]),
+    app("Google Chrome", "com.google.Chrome", 1.6 * GB, 0, "appRunning"),
+    app("Blender", "org.blenderfoundation.blender", 920 * MB, 210, undefined, [
+      ["Application Support/Blender", 38 * MB],
+      ["Saved Application State/org.blenderfoundation.blender.savedState", 120_000],
+    ]),
+    app("Visual Studio Code", "com.microsoft.VSCode", 900 * MB, 1, "appNeedsAdmin"),
+    app("Spotify", "com.spotify.client", 420 * MB, 35, undefined, [
+      ["Application Support/Spotify", 1.1 * GB],
+      ["Caches/com.spotify.client", 1.4 * GB],
+      ["Preferences/com.spotify.client.plist", 8_000],
+    ]),
+    app("wpsoffice", "com.kingsoft.wpsoffice.mac", 1.2 * GB, 400, "appOtherAccount"),
+    app("TablePlus", "com.tinyapp.TablePlus", 180 * MB, 95),
+  ],
 };
 
 const ROOTS: Record<CategoryId, string[]> = {
@@ -157,6 +212,7 @@ const ROOTS: Record<CategoryId, string[]> = {
   logs: [`${HOME}/Library/Logs`],
   projectArtifacts: [`${HOME}/Code`],
   downloads: [`${HOME}/Downloads`],
+  applications: ["/Applications", `${HOME}/Applications`],
 };
 
 function scan(category: CategoryId): CategoryScan {
@@ -164,7 +220,7 @@ function scan(category: CategoryId): CategoryScan {
 }
 
 /** Removes the items from the demo data; Safari's cache fails so the error banner shows too. */
-function clean(ids: readonly string[], mode: DeleteMode): CleanReport {
+function clean(ids: readonly string[], mode: DeleteMode, includeRelated: boolean): CleanReport {
   const removed: RemovedItem[] = [];
   const failed: FailedItem[] = [];
   for (const id of ids) {
@@ -180,8 +236,13 @@ function clean(ids: readonly string[], mode: DeleteMode): CleanReport {
       continue;
     }
     const item = items[category].find((candidate) => candidate.id === id);
+    if (item && !item.removable) {
+      failed.push({ id, reason: "notRemovable", detail: null });
+      continue;
+    }
     items[category] = items[category].filter((candidate) => candidate.id !== id);
-    removed.push({ id, sizeBytes: item?.sizeBytes ?? 0 });
+    const related = includeRelated ? (item?.relatedBytes ?? 0) : 0;
+    removed.push({ id, sizeBytes: (item?.sizeBytes ?? 0) + related });
   }
   if (mode === "permanent" && environment.disk) {
     environment.disk.availableBytes += removed.reduce((sum, item) => sum + item.sizeBytes, 0);
@@ -204,7 +265,7 @@ export function installBrowserMock() {
       }
       case "clean_items":
         await sleep(600);
-        return clean(args.ids as string[], args.mode as DeleteMode);
+        return clean(args.ids as string[], args.mode as DeleteMode, args.includeRelated as boolean);
       case "reveal_item":
       case "open_files_and_folders_settings":
         return null;

@@ -4,7 +4,7 @@ import { useId, useMemo, useState } from "react";
 import type { CleanupItem } from "../backend/contracts";
 import { HINT_INFO, itemTitle } from "../features/categories";
 import { formatAge, formatBytes, formatCount, shortenHome } from "../features/format";
-import { type SortKey, type SortOrder, sortItems } from "../features/selection";
+import { removableItems, type SortKey, type SortOrder, sortItems } from "../features/selection";
 import { Checkbox } from "./ui/Checkbox";
 
 interface ItemTableProps {
@@ -35,8 +35,9 @@ export function ItemTable({
 }: ItemTableProps) {
   const [order, setOrder] = useState<SortOrder>({ key: "size", descending: true });
   const sorted = useMemo(() => sortItems(items, order, itemTitle, dateOf), [items, order, dateOf]);
-  const checkedCount = items.filter((item) => selected.has(item.id)).length;
-  const allChecked = checkedCount === items.length;
+  const checkable = removableItems(items);
+  const checkedCount = checkable.filter((item) => selected.has(item.id)).length;
+  const allChecked = checkable.length > 0 && checkedCount === checkable.length;
 
   const sortBy = (key: SortKey) =>
     setOrder((previous) =>
@@ -60,8 +61,8 @@ export function ItemTable({
               <Checkbox
                 checked={allChecked}
                 indeterminate={checkedCount > 0 && !allChecked}
-                disabled={busy}
-                onChange={() => onSelect(allChecked ? [] : items.map((item) => item.id))}
+                disabled={busy || checkable.length === 0}
+                onChange={() => onSelect(allChecked ? [] : checkable.map((item) => item.id))}
                 aria-label="すべて選択"
               />
             </th>
@@ -156,18 +157,26 @@ function ItemRow({
         <Checkbox
           id={checkboxId}
           checked={checked}
-          disabled={busy}
+          disabled={busy || !item.removable}
           onChange={() => onToggle(item.id)}
         />
       </td>
       <td className="py-2 pr-4">
         <div className="flex min-w-0 items-center gap-2">
-          <label htmlFor={checkboxId} className="min-w-0 flex-1">
+          <label
+            htmlFor={checkboxId}
+            className={clsx("min-w-0 flex-1", !item.removable && "opacity-60")}
+          >
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="truncate font-medium">{itemTitle(item)}</span>
               {item.category === "projectArtifacts" && (
                 <span className="shrink-0 rounded bg-zinc-100 px-1.5 py-px font-mono text-[11px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                   {item.name}
+                </span>
+              )}
+              {item.version && (
+                <span className="shrink-0 text-[11px] text-zinc-400 tabular-nums">
+                  {item.version}
                 </span>
               )}
               {hint && (
@@ -185,7 +194,10 @@ function ItemRow({
               )}
             </span>
             <span className="block truncate text-[11px] text-zinc-500" title={item.path}>
-              {shortenHome(item.path, home)} · {formatCount(item.fileCount)} ファイル
+              {shortenHome(item.path, home)} ·{" "}
+              {item.related.length > 0
+                ? `関連ファイル ${formatCount(item.related.length)} か所（${formatBytes(item.relatedBytes)}）`
+                : `${formatCount(item.fileCount)} ファイル`}
             </span>
           </label>
           <button

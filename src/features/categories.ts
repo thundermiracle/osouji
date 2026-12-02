@@ -1,4 +1,12 @@
-import { Archive, Download, FolderCode, type LucideIcon, Package, ScrollText } from "lucide-react";
+import {
+  AppWindow,
+  Archive,
+  Download,
+  FolderCode,
+  type LucideIcon,
+  Package,
+  ScrollText,
+} from "lucide-react";
 import type { CategoryId, CleanupItem, ItemHint, ScanIssue } from "../backend/contracts";
 import { baseName } from "./format";
 
@@ -10,6 +18,8 @@ export interface CategoryInfo {
   tint: string;
   /** Scanned only when asked, because macOS first asks the user to allow access. */
   onDemand?: boolean;
+  /** Installed apps aren't junk, so they stay out of the overview's total of files found. */
+  notJunk?: boolean;
 }
 
 export const CATEGORY_IDS: readonly CategoryId[] = [
@@ -18,6 +28,7 @@ export const CATEGORY_IDS: readonly CategoryId[] = [
   "logs",
   "projectArtifacts",
   "downloads",
+  "applications",
 ];
 
 export const CATEGORY_INFO: Record<CategoryId, CategoryInfo> = {
@@ -56,6 +67,14 @@ export const CATEGORY_INFO: Record<CategoryId, CategoryInfo> = {
     icon: Download,
     tint: "bg-blue-500",
     onDemand: true,
+  },
+  applications: {
+    title: "アプリケーション",
+    description:
+      "使っていないアプリを、設定やキャッシュなど ~/Library に残る関連ファイルと一緒にゴミ箱に入れます。起動中のアプリ、Apple のアプリ、App Store やインストーラで入れたアプリ（管理者権限が必要）、別のアカウントのアプリは選べません。それらは Finder から削除してください。",
+    icon: AppWindow,
+    tint: "bg-cyan-600",
+    notJunk: true,
   },
 };
 
@@ -114,6 +133,28 @@ export const HINT_INFO: Record<ItemHint, { label: string; explanation: string; t
     explanation: "ダウンロードが途中で止まったファイルです。",
     tone: "info",
   },
+  appleApp: {
+    label: "Apple",
+    explanation: "Apple のアプリです。ここからは削除しません。",
+    tone: "caution",
+  },
+  appRunning: {
+    label: "起動中",
+    explanation: "起動中のアプリは削除できません。終了してから再スキャンしてください。",
+    tone: "caution",
+  },
+  appNeedsAdmin: {
+    label: "管理者権限が必要",
+    explanation:
+      "App Store やインストーラで入れたアプリで、削除には管理者のパスワードが要ります。Finder でゴミ箱に入れてください。",
+    tone: "caution",
+  },
+  appOtherAccount: {
+    label: "別のアカウント",
+    explanation:
+      "この Mac の別のアカウントが入れたアプリです。そのアカウントの人が使っているかもしれないので、ここからは削除しません。",
+    tone: "caution",
+  },
 };
 
 export interface DateColumn {
@@ -122,14 +163,18 @@ export interface DateColumn {
 }
 
 const DATE_ADDED: DateColumn = { label: "追加日", of: (item) => item.addedMs };
+const LAST_USED: DateColumn = { label: "最終使用", of: (item) => item.lastUsedMs };
 const LAST_MODIFIED: DateColumn = { label: "最終更新", of: (item) => item.lastModifiedMs };
 
 /**
  * The date a category's list shows. Downloads use the date added: a folder unzipped yesterday
- * can hold files last modified years ago.
+ * can hold files last modified years ago. Apps use when they were last opened.
  */
 export function dateColumn(category: CategoryId): DateColumn {
-  return category === "downloads" ? DATE_ADDED : LAST_MODIFIED;
+  if (category === "downloads") {
+    return DATE_ADDED;
+  }
+  return category === "applications" ? LAST_USED : LAST_MODIFIED;
 }
 
 export function issueMessage(category: CategoryId, issue: ScanIssue): string {
@@ -145,11 +190,14 @@ export function issueMessage(category: CategoryId, issue: ScanIssue): string {
 
 /**
  * The name shown for an item: its project's folder for project artifacts, the tool for dev
- * caches, else its own name.
+ * caches, the app's name without ".app" for apps, else its own name.
  */
 export function itemTitle(item: CleanupItem): string {
   if (item.category === "projectArtifacts" && item.project) {
     return baseName(item.project);
+  }
+  if (item.category === "applications") {
+    return item.name.replace(/\.app$/, "");
   }
   return item.tool ?? item.name;
 }

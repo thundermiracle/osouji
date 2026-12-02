@@ -15,6 +15,10 @@ pub struct RegisteredItem {
     pub path: PathBuf,
     pub category: CategoryId,
     pub size_bytes: u64,
+    /// For apps: the bundle identifier the scan read, and the leftovers it showed the user.
+    pub bundle_id: Option<String>,
+    pub related: Vec<PathBuf>,
+    pub related_bytes: u64,
 }
 
 impl ItemRegistry {
@@ -28,6 +32,9 @@ impl ItemRegistry {
                     path: PathBuf::from(&item.path),
                     category,
                     size_bytes: item.size_bytes,
+                    bundle_id: item.bundle_id.clone(),
+                    related: item.related.iter().map(PathBuf::from).collect(),
+                    related_bytes: item.related_bytes,
                 },
             );
         }

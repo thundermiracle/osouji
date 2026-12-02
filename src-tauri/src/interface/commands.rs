@@ -5,8 +5,9 @@ use serde::Serialize;
 use tauri::State;
 
 use super::state::AppState;
-use crate::application::{self, CategoryScan, CleanReport};
+use crate::application::{self, CategoryScan, CleanOptions, CleanReport};
 use crate::domain::{CategoryId, DeleteMode};
+use crate::infra::processes::SystemProbe;
 use crate::infra::remover::SystemRemover;
 use crate::infra::volume::{self, DiskSpace};
 
@@ -51,11 +52,13 @@ pub async fn scan_category(
     Ok(scan)
 }
 
-/// Removes items from the last scan by id; the window never sends paths.
+/// Removes items from the last scan by id; the window never sends paths. `include_related`
+/// says whether apps take the files they keep in `~/Library` with them.
 #[tauri::command]
 pub async fn clean_items(
     ids: Vec<String>,
     mode: DeleteMode,
+    include_related: bool,
     state: State<'_, AppState>,
 ) -> Result<CleanReport, String> {
     let roots = state.roots.clone();
@@ -64,10 +67,14 @@ pub async fn clean_items(
         let mut registry = registry.lock().map_err(|error| error.to_string())?;
         Ok(application::clean(
             &ids,
-            mode,
+            CleanOptions {
+                mode,
+                include_related,
+            },
             &mut registry,
             &roots,
             &SystemRemover,
+            &SystemProbe,
         ))
     })
     .await

@@ -17,6 +17,9 @@ const REASONS: Record<FailureReason, string> = {
   refused: "スキャンの後で場所や中身が変わったため、念のため削除しませんでした。",
   missing: "すでにありません。",
   permissionDenied: "macOS に拒否されました。使用中か、権限が足りません。",
+  running: "起動中のため削除しませんでした。終了してからもう一度試してください。",
+  notRemovable: "管理者権限が必要か、別のアカウントのアプリです。Finder から削除してください。",
+  relatedNotRemoved: "アプリはゴミ箱に入れましたが、関連ファイルの一部が残りました。",
   failed: "削除できませんでした。",
 };
 

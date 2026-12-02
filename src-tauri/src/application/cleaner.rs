@@ -1,11 +1,13 @@
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use super::apps::{self, AppProbe};
 use super::{ItemRegistry, RegisteredItem, ScanRoots, dev_caches};
-use crate::domain::{CategoryId, DeleteMode};
+use crate::domain::{CategoryId, DeleteMode, ItemHint};
+use crate::infra::app_bundle::read_bundle_info;
 use crate::infra::project_walker;
 
 /// Removes one path. The app moves things to the Trash or deletes them; tests use a fake.
@@ -24,6 +26,12 @@ pub enum FailureReason {
     Missing,
     /// macOS didn't allow it.
     PermissionDenied,
+    /// The app is running.
+    Running,
+    /// The app is Apple's, or belongs to root or another account.
+    NotRemovable,
+    /// The app went, but some of its leftovers stayed; the detail lists them.
+    RelatedNotRemoved,
     /// Anything else; the detail says what.
     Failed,
 }
@@ -50,14 +58,24 @@ pub struct CleanReport {
     pub failed: Vec<FailedItem>,
 }
 
+/// How to clean: where things go, and whether an app's leftovers go with it.
+#[derive(Clone, Copy, Debug)]
+pub struct CleanOptions {
+    pub mode: DeleteMode,
+    /// Also remove the files each app keeps in `~/Library`, the ones the scan listed.
+    pub include_related: bool,
+}
+
 /// Removes the scanned items with these ids, one at a time. Each is checked again right before
-/// it goes, and a failure is recorded without stopping the rest.
+/// it goes, and a failure is recorded without stopping the rest. Apps always go to the Trash,
+/// whatever the mode, so an uninstall can still be undone.
 pub fn clean(
     ids: &[String],
-    mode: DeleteMode,
+    options: CleanOptions,
     registry: &mut ItemRegistry,
     roots: &ScanRoots,
     remover: &dyn Remover,
+    probe: &dyn AppProbe,
 ) -> CleanReport {
     let mut report = CleanReport::default();
     for id in ids {
@@ -69,18 +87,30 @@ pub fn clean(
             });
             continue;
         };
-        let outcome =
-            still_a_candidate(&item, roots).and_then(|()| match remover.remove(&item.path, mode) {
-                Ok(()) => Ok(()),
-                Err(error) => Err((reason_for(&error), Some(error.to_string()))),
-            });
+        let outcome = if item.category == CategoryId::Applications {
+            clean_app(&item, options.include_related, roots, remover, probe)
+        } else {
+            still_a_candidate(&item, roots)
+                .and_then(|()| remove(remover, &item.path, options.mode))
+                .map(|()| Removal {
+                    bytes: item.size_bytes,
+                    related_failures: Vec::new(),
+                })
+        };
         match outcome {
-            Ok(()) => {
+            Ok(removal) => {
                 registry.forget(id);
                 report.removed.push(RemovedItem {
                     id: id.clone(),
-                    size_bytes: item.size_bytes,
+                    size_bytes: removal.bytes,
                 });
+                if !removal.related_failures.is_empty() {
+                    report.failed.push(FailedItem {
+                        id: id.clone(),
+                        reason: FailureReason::RelatedNotRemoved,
+                        detail: Some(removal.related_failures.join("\n")),
+                    });
+                }
             }
             Err((reason, detail)) => report.failed.push(FailedItem {
                 id: id.clone(),
@@ -93,6 +123,95 @@ pub fn clean(
 }
 
 type Failure = (FailureReason, Option<String>);
+
+/// What removing one item did.
+struct Removal {
+    bytes: u64,
+    /// For apps: the leftovers that stayed, each with why.
+    related_failures: Vec<String>,
+}
+
+fn remove(remover: &dyn Remover, path: &Path, mode: DeleteMode) -> Result<(), Failure> {
+    remover
+        .remove(path, mode)
+        .map_err(|error| (reason_for(&error), Some(error.to_string())))
+}
+
+/// Uninstalls an app: checks again that it is the app the scan found and that it may go, moves
+/// it to the Trash, then moves the leftovers the user was shown that still belong to it. When
+/// the app can't go, its leftovers stay too.
+fn clean_app(
+    item: &RegisteredItem,
+    include_related: bool,
+    roots: &ScanRoots,
+    remover: &dyn Remover,
+    probe: &dyn AppProbe,
+) -> Result<Removal, Failure> {
+    still_a_candidate(item, roots)?;
+    let info = read_bundle_info(&item.path).ok_or((
+        FailureReason::Refused,
+        Some("its Info.plist can't be read".to_owned()),
+    ))?;
+    if item.bundle_id.as_deref() != Some(info.id.as_str()) {
+        return Err((
+            FailureReason::Refused,
+            Some(format!("it is {} now", info.id)),
+        ));
+    }
+    let running = probe
+        .running_executables()
+        .map_err(|error| (FailureReason::Failed, Some(error.to_string())))?;
+    match apps::block_for(&item.path, &info, probe.my_uid(), Some(&running)) {
+        Some(ItemHint::AppRunning) => return Err((FailureReason::Running, None)),
+        Some(hint) => return Err((FailureReason::NotRemovable, Some(format!("{hint:?}")))),
+        None => {}
+    }
+    // Worked out before the app goes, while its Info.plist can still be read.
+    let leftovers: Vec<PathBuf> = if include_related {
+        let current = apps::existing_leftovers(roots, &info);
+        item.related
+            .iter()
+            .filter(|path| current.contains(path))
+            .cloned()
+            .collect()
+    } else {
+        Vec::new()
+    };
+    remove(remover, &item.path, DeleteMode::Trash)?;
+    let guard = roots.leftover_guard();
+    let related_failures: Vec<String> = leftovers
+        .iter()
+        .filter_map(|leftover| {
+            let outcome = guard
+                .check(leftover)
+                .map_err(|error| format!("{error:?}"))
+                .and_then(|()| {
+                    if apps::is_leftover_location(roots, leftover) {
+                        Ok(())
+                    } else {
+                        Err("not where leftovers are kept".to_owned())
+                    }
+                })
+                .and_then(|()| {
+                    remover
+                        .remove(leftover, DeleteMode::Trash)
+                        .map_err(|error| error.to_string())
+                });
+            outcome
+                .err()
+                .map(|detail| format!("{}: {detail}", leftover.display()))
+        })
+        .collect();
+    let bytes = if include_related && related_failures.is_empty() {
+        item.size_bytes + item.related_bytes
+    } else {
+        item.size_bytes
+    };
+    Ok(Removal {
+        bytes,
+        related_failures,
+    })
+}
 
 /// Checks, right before removing, that the path still is what the scan found.
 fn still_a_candidate(item: &RegisteredItem, roots: &ScanRoots) -> Result<(), Failure> {
@@ -107,6 +226,7 @@ fn still_a_candidate(item: &RegisteredItem, roots: &ScanRoots) -> Result<(), Fai
         CategoryId::Logs => parent == Some(roots.logs_dir().as_path()),
         CategoryId::ProjectArtifacts => project_walker::artifact_rule_at(&item.path).is_some(),
         CategoryId::Downloads => parent == Some(roots.downloads_dir().as_path()),
+        CategoryId::Applications => apps::is_app_location(roots, &item.path),
     };
     match fs::symlink_metadata(&item.path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -129,35 +249,82 @@ fn reason_for(error: &io::Error) -> FailureReason {
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
-    use std::path::PathBuf;
 
     use super::*;
-    use crate::application::scan;
+    use crate::application::scanner::scan_with;
     use crate::domain::CleanupItem;
-    use crate::test_support::{Fixture, unscanned_item};
+    use crate::test_support::{FakeProbe, Fixture, unscanned_item};
 
-    /// Records what it was asked to remove and deletes it from the fixture, never the Trash.
+    /// Records what it was asked to remove, and how, and deletes it from the fixture instead
+    /// of moving it to the Trash.
     #[derive(Default)]
     struct FakeRemover {
-        removed: RefCell<Vec<PathBuf>>,
+        removed: RefCell<Vec<(PathBuf, DeleteMode)>>,
         fail_with: Option<io::ErrorKind>,
+        fail_on: Option<PathBuf>,
     }
 
     impl Remover for FakeRemover {
-        fn remove(&self, path: &Path, _mode: DeleteMode) -> io::Result<()> {
+        fn remove(&self, path: &Path, mode: DeleteMode) -> io::Result<()> {
+            if self.fail_on.as_deref() == Some(path) {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "refused by test",
+                ));
+            }
             if let Some(kind) = self.fail_with {
                 return Err(io::Error::new(kind, "refused by test"));
             }
-            self.removed.borrow_mut().push(path.to_path_buf());
-            fs::remove_dir_all(path)
+            self.removed.borrow_mut().push((path.to_path_buf(), mode));
+            if fs::symlink_metadata(path)?.is_dir() {
+                fs::remove_dir_all(path)
+            } else {
+                fs::remove_file(path)
+            }
         }
     }
 
+    impl FakeRemover {
+        fn paths(&self) -> Vec<PathBuf> {
+            self.removed
+                .borrow()
+                .iter()
+                .map(|(path, _)| path.clone())
+                .collect()
+        }
+    }
+
+    const TRASH: CleanOptions = CleanOptions {
+        mode: DeleteMode::Trash,
+        include_related: true,
+    };
+    const PERMANENT: CleanOptions = CleanOptions {
+        mode: DeleteMode::Permanent,
+        include_related: true,
+    };
+
     fn scanned(fixture: &Fixture, category: CategoryId) -> (ItemRegistry, Vec<CleanupItem>) {
         let mut registry = ItemRegistry::default();
-        let items = scan(category, &fixture.roots()).items;
+        let items = scan_with(category, &fixture.roots(), &FakeProbe::mine()).items;
         registry.replace_category(category, &items);
         (registry, items)
+    }
+
+    fn run(
+        ids: &[String],
+        options: CleanOptions,
+        registry: &mut ItemRegistry,
+        fixture: &Fixture,
+        remover: &FakeRemover,
+    ) -> CleanReport {
+        clean(
+            ids,
+            options,
+            registry,
+            &fixture.roots(),
+            remover,
+            &FakeProbe::mine(),
+        )
     }
 
     #[test]
@@ -172,11 +339,11 @@ mod tests {
             .expect("a");
         let remover = FakeRemover::default();
 
-        let report = clean(
+        let report = run(
             std::slice::from_ref(&target.id),
-            DeleteMode::Trash,
+            TRASH,
             &mut registry,
-            &fixture.roots(),
+            &fixture,
             &remover,
         );
 
@@ -200,17 +367,11 @@ mod tests {
             .expect("utf-8")
             .to_owned();
 
-        let report = clean(
-            &[unscanned],
-            DeleteMode::Permanent,
-            &mut registry,
-            &fixture.roots(),
-            &remover,
-        );
+        let report = run(&[unscanned], PERMANENT, &mut registry, &fixture, &remover);
 
         assert_eq!(report.removed, []);
         assert_eq!(report.failed[0].reason, FailureReason::NotScanned);
-        assert!(remover.removed.borrow().is_empty());
+        assert!(remover.paths().is_empty());
         assert!(fixture.exists("Documents/thesis.docx"));
     }
 
@@ -230,16 +391,10 @@ mod tests {
         );
         let remover = FakeRemover::default();
 
-        let report = clean(
-            &[documents],
-            DeleteMode::Permanent,
-            &mut registry,
-            &fixture.roots(),
-            &remover,
-        );
+        let report = run(&[documents], PERMANENT, &mut registry, &fixture, &remover);
 
         assert_eq!(report.failed[0].reason, FailureReason::Refused);
-        assert!(remover.removed.borrow().is_empty());
+        assert!(remover.paths().is_empty());
         assert!(fixture.exists("Documents/thesis.docx"));
     }
 
@@ -250,14 +405,13 @@ mod tests {
         fixture.file("Code/web/node_modules/react/index.js", 9_000);
         let (mut registry, items) = scanned(&fixture, CategoryId::ProjectArtifacts);
         fs::remove_file(fixture.path("Code/web/package.json")).expect("remove marker");
-        let remover = FakeRemover::default();
 
-        let report = clean(
+        let report = run(
             &[items[0].id.clone()],
-            DeleteMode::Trash,
+            TRASH,
             &mut registry,
-            &fixture.roots(),
-            &remover,
+            &fixture,
+            &FakeRemover::default(),
         );
 
         assert_eq!(report.failed[0].reason, FailureReason::Refused);
@@ -279,11 +433,11 @@ mod tests {
         registry.replace_category(CategoryId::DevCaches, &items);
         let ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
 
-        let report = clean(
+        let report = run(
             &ids,
-            DeleteMode::Permanent,
+            PERMANENT,
             &mut registry,
-            &fixture.roots(),
+            &fixture,
             &FakeRemover::default(),
         );
 
@@ -306,11 +460,11 @@ mod tests {
             .find(|item| item.name == "installer")
             .expect("installer");
 
-        let report = clean(
+        let report = run(
             std::slice::from_ref(&installer.id),
-            DeleteMode::Trash,
+            TRASH,
             &mut registry,
-            &fixture.roots(),
+            &fixture,
             &FakeRemover::default(),
         );
 
@@ -326,11 +480,11 @@ mod tests {
         let (mut registry, items) = scanned(&fixture, CategoryId::Logs);
         fs::remove_dir_all(fixture.path("Library/Logs/App")).expect("remove");
 
-        let report = clean(
+        let report = run(
             &[items[0].id.clone()],
-            DeleteMode::Trash,
+            TRASH,
             &mut registry,
-            &fixture.roots(),
+            &fixture,
             &FakeRemover::default(),
         );
 
@@ -349,13 +503,7 @@ mod tests {
             ..FakeRemover::default()
         };
 
-        let report = clean(
-            &ids,
-            DeleteMode::Trash,
-            &mut registry,
-            &fixture.roots(),
-            &remover,
-        );
+        let report = run(&ids, TRASH, &mut registry, &fixture, &remover);
 
         assert_eq!(report.failed.len(), 2);
         assert!(
@@ -365,5 +513,216 @@ mod tests {
                 .all(|failed| failed.reason == FailureReason::PermissionDenied)
         );
         assert!(registry.get(&ids[0]).is_some(), "kept for another try");
+    }
+
+    /// An app in the fixture's Applications with two leftovers, scanned and registered.
+    fn installed_app(fixture: &Fixture) -> (ItemRegistry, CleanupItem) {
+        fixture.app("Applications/Foo.app", "com.example.foo", "Foo", 9_000);
+        fixture.file("Library/Application Support/Foo/data.db", 4_000);
+        fixture.file("Library/Preferences/com.example.foo.plist", 1_000);
+        let (registry, items) = scanned(fixture, CategoryId::Applications);
+        let app = items.into_iter().next().expect("Foo.app");
+        (registry, app)
+    }
+
+    #[test]
+    fn uninstalls_an_app_then_its_leftovers_into_the_trash() {
+        let fixture = Fixture::new();
+        let (mut registry, app) = installed_app(&fixture);
+        let remover = FakeRemover::default();
+
+        let report = run(
+            std::slice::from_ref(&app.id),
+            PERMANENT,
+            &mut registry,
+            &fixture,
+            &remover,
+        );
+
+        assert_eq!(report.failed, []);
+        assert_eq!(
+            report.removed[0].size_bytes,
+            app.size_bytes + app.related_bytes
+        );
+        let removed = remover.removed.borrow();
+        assert_eq!(
+            removed[0].0,
+            fixture.path("Applications/Foo.app"),
+            "the app first"
+        );
+        assert_eq!(removed.len(), 3);
+        assert!(
+            removed.iter().all(|(_, mode)| *mode == DeleteMode::Trash),
+            "apps always go to the Trash"
+        );
+        assert!(!fixture.exists("Library/Application Support/Foo"));
+        assert!(!fixture.exists("Library/Preferences/com.example.foo.plist"));
+    }
+
+    #[test]
+    fn can_leave_the_leftovers_behind() {
+        let fixture = Fixture::new();
+        let (mut registry, app) = installed_app(&fixture);
+        let only_the_app = CleanOptions {
+            include_related: false,
+            ..TRASH
+        };
+
+        let report = run(
+            std::slice::from_ref(&app.id),
+            only_the_app,
+            &mut registry,
+            &fixture,
+            &FakeRemover::default(),
+        );
+
+        assert_eq!(report.removed[0].size_bytes, app.size_bytes);
+        assert!(!fixture.exists("Applications/Foo.app"));
+        assert!(fixture.exists("Library/Application Support/Foo/data.db"));
+    }
+
+    #[test]
+    fn refuses_an_app_that_started_running_after_the_scan() {
+        let fixture = Fixture::new();
+        let (mut registry, app) = installed_app(&fixture);
+        let remover = FakeRemover::default();
+        let running = FakeProbe {
+            running: Some(vec![
+                fixture.path("Applications/Foo.app/Contents/MacOS/Foo"),
+            ]),
+            ..FakeProbe::mine()
+        };
+
+        let report = clean(
+            std::slice::from_ref(&app.id),
+            TRASH,
+            &mut registry,
+            &fixture.roots(),
+            &remover,
+            &running,
+        );
+
+        assert_eq!(report.failed[0].reason, FailureReason::Running);
+        assert!(remover.paths().is_empty());
+        assert!(fixture.exists("Applications/Foo.app"));
+    }
+
+    #[test]
+    fn refuses_an_app_of_another_account() {
+        let fixture = Fixture::new();
+        let (mut registry, app) = installed_app(&fixture);
+        let remover = FakeRemover::default();
+        let someone_else = FakeProbe {
+            uid: FakeProbe::mine().uid + 1,
+            ..FakeProbe::mine()
+        };
+
+        let report = clean(
+            std::slice::from_ref(&app.id),
+            TRASH,
+            &mut registry,
+            &fixture.roots(),
+            &remover,
+            &someone_else,
+        );
+
+        assert_eq!(report.failed[0].reason, FailureReason::NotRemovable);
+        assert!(remover.paths().is_empty());
+    }
+
+    #[test]
+    fn refuses_an_app_swapped_for_another_since_the_scan() {
+        let fixture = Fixture::new();
+        let (mut registry, app) = installed_app(&fixture);
+        fixture.app("Applications/Foo.app", "com.example.impostor", "Foo", 9_000);
+        let remover = FakeRemover::default();
+
+        let report = run(
+            std::slice::from_ref(&app.id),
+            TRASH,
+            &mut registry,
+            &fixture,
+            &remover,
+        );
+
+        assert_eq!(report.failed[0].reason, FailureReason::Refused);
+        assert!(remover.paths().is_empty());
+    }
+
+    #[test]
+    fn keeps_the_leftovers_when_the_app_cannot_go() {
+        let fixture = Fixture::new();
+        let (mut registry, app) = installed_app(&fixture);
+        let remover = FakeRemover {
+            fail_on: Some(fixture.path("Applications/Foo.app")),
+            ..FakeRemover::default()
+        };
+
+        let report = run(
+            std::slice::from_ref(&app.id),
+            TRASH,
+            &mut registry,
+            &fixture,
+            &remover,
+        );
+
+        assert_eq!(report.failed[0].reason, FailureReason::PermissionDenied);
+        assert!(remover.paths().is_empty());
+        assert!(fixture.exists("Library/Application Support/Foo/data.db"));
+    }
+
+    #[test]
+    fn removes_only_leftovers_that_still_belong_to_the_app() {
+        let fixture = Fixture::new();
+        let (mut registry, mut app) = installed_app(&fixture);
+        fixture.file("Documents/thesis.docx", 4_000);
+        app.related.push(
+            fixture
+                .path("Documents")
+                .to_str()
+                .expect("utf-8")
+                .to_owned(),
+        );
+        registry.replace_category(CategoryId::Applications, std::slice::from_ref(&app));
+
+        let report = run(
+            std::slice::from_ref(&app.id),
+            TRASH,
+            &mut registry,
+            &fixture,
+            &FakeRemover::default(),
+        );
+
+        assert_eq!(report.failed, []);
+        assert!(fixture.exists("Documents/thesis.docx"));
+        assert!(!fixture.exists("Library/Application Support/Foo"));
+    }
+
+    #[test]
+    fn reports_a_leftover_that_stayed_once_the_app_went() {
+        let fixture = Fixture::new();
+        let (mut registry, app) = installed_app(&fixture);
+        let remover = FakeRemover {
+            fail_on: Some(fixture.path("Library/Preferences/com.example.foo.plist")),
+            ..FakeRemover::default()
+        };
+
+        let report = run(
+            std::slice::from_ref(&app.id),
+            TRASH,
+            &mut registry,
+            &fixture,
+            &remover,
+        );
+
+        assert_eq!(report.removed.len(), 1);
+        assert_eq!(report.removed[0].size_bytes, app.size_bytes);
+        assert_eq!(report.failed[0].reason, FailureReason::RelatedNotRemoved);
+        assert!(
+            report.failed[0]
+                .detail
+                .as_deref()
+                .is_some_and(|detail| detail.contains("com.example.foo.plist"))
+        );
     }
 }

@@ -54,10 +54,10 @@ export default function App() {
     [view, cleanup.categories, cleanup.selection],
   );
 
-  const confirm = () => {
+  const confirm = (includeRelated: boolean) => {
     if (pending) {
       setPending(null);
-      void cleanup.clean(pending.items, pending.mode);
+      void cleanup.clean(pending.items, pending.mode, includeRelated);
     }
   };
 
@@ -120,6 +120,7 @@ export default function App() {
           scope={view === "overview" ? "all" : "category"}
           items={chosen}
           busy={cleanup.cleaning || scanning}
+          allowPermanent={view !== "applications"}
           onRequest={(mode) => setPending({ mode, items: chosen })}
         />
       </main>

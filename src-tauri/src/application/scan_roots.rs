@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::domain::{CategoryId, FIXED_DEV_CACHES, PathGuard};
+use crate::domain::{CategoryId, FIXED_DEV_CACHES, LEFTOVER_DIRS, PathGuard};
 
 /// Folders in the home folder that are never removed, even when a project root lies above them.
 const PROTECTED_IN_HOME: &[&str] = &[
@@ -23,17 +23,22 @@ const PROTECTED_IN_HOME: &[&str] = &[
     "Public",
 ];
 
-/// Where Osouji looks: the home folder, or a stand-in for it when testing, and the folders
-/// that hold code projects.
+/// Where Osouji looks: the home folder, or a stand-in for it when testing, the folders that
+/// hold code projects, and the folders apps are installed in.
 #[derive(Clone, Debug)]
 pub struct ScanRoots {
     pub home: PathBuf,
     pub project_roots: Vec<PathBuf>,
-    /// This app's bundle identifier; its own caches and logs are never listed.
+    pub application_roots: Vec<PathBuf>,
+    /// This app's bundle identifier; its own caches, logs and bundle are never listed.
     pub own_identifier: String,
 }
 
 impl ScanRoots {
+    pub fn library_dir(&self) -> PathBuf {
+        self.home.join("Library")
+    }
+
     pub fn caches_dir(&self) -> PathBuf {
         self.home.join("Library/Caches")
     }
@@ -58,6 +63,7 @@ impl ScanRoots {
             CategoryId::Logs => vec![self.logs_dir()],
             CategoryId::ProjectArtifacts => self.project_roots.clone(),
             CategoryId::Downloads => vec![self.downloads_dir()],
+            CategoryId::Applications => self.application_roots.clone(),
         }
     }
 
@@ -77,12 +83,26 @@ impl ScanRoots {
 
     /// A guard that lets through only what lies inside this category's roots.
     pub fn guard_for(&self, category: CategoryId) -> PathGuard {
+        PathGuard::new(self.roots_for(category), self.protected())
+    }
+
+    /// A guard for an app's leftovers: only what lies inside the `~/Library` folders they are
+    /// looked for in.
+    pub fn leftover_guard(&self) -> PathGuard {
+        let library = self.library_dir();
+        PathGuard::new(
+            LEFTOVER_DIRS.iter().map(|dir| library.join(dir)).collect(),
+            self.protected(),
+        )
+    }
+
+    fn protected(&self) -> Vec<PathBuf> {
         let mut protected: Vec<PathBuf> = PROTECTED_IN_HOME
             .iter()
             .map(|relative| self.home.join(relative))
             .collect();
         protected.push(self.home.clone());
-        PathGuard::new(self.roots_for(category), protected)
+        protected
     }
 
     /// Whether `name`, an entry in Caches or Logs, belongs to this app.
@@ -105,8 +125,40 @@ mod tests {
         ScanRoots {
             home: PathBuf::from("/Users/me"),
             project_roots: vec![PathBuf::from("/Users/me/Code")],
+            application_roots: vec![
+                PathBuf::from("/Applications"),
+                PathBuf::from("/Users/me/Applications"),
+            ],
             own_identifier: "com.example.osouji".into(),
         }
+    }
+
+    #[test]
+    fn apps_and_their_leftovers_have_their_own_roots() {
+        let roots = roots();
+        let apps = roots.guard_for(CategoryId::Applications);
+        assert_eq!(apps.check(Path::new("/Applications/Foo.app")), Ok(()));
+        assert_eq!(
+            apps.check(Path::new("/Applications")),
+            Err(GuardError::IsAllowedRoot)
+        );
+        assert_eq!(
+            apps.check(Path::new("/System/Applications/Mail.app")),
+            Err(GuardError::OutsideAllowedRoots)
+        );
+        let leftovers = roots.leftover_guard();
+        assert_eq!(
+            leftovers.check(Path::new("/Users/me/Library/Application Support/Foo")),
+            Ok(())
+        );
+        assert_eq!(
+            leftovers.check(Path::new("/Users/me/Library/Application Support")),
+            Err(GuardError::IsAllowedRoot)
+        );
+        assert_eq!(
+            leftovers.check(Path::new("/Users/me/Library/Keychains/login.keychain-db")),
+            Err(GuardError::OutsideAllowedRoots)
+        );
     }
 
     #[test]

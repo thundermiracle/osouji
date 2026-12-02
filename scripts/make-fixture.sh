@@ -16,6 +16,26 @@ blob() {
   head -c "$(($2 * 1024))" /dev/zero >"$root/$1"
 }
 
+# app <path under the fixture> <bundle identifier> <name>: an app bundle Osouji recognizes
+app() {
+  mkdir -p "$root/$1/Contents"
+  cat >"$root/$1/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>$2</string>
+  <key>CFBundleName</key>
+  <string>$3</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.0</string>
+</dict>
+</plist>
+PLIST
+  blob "$1/Contents/MacOS/$3" 256
+}
+
 # Named so they're easy to tell apart once they're in the Trash.
 blob Library/Caches/osouji-fixture-cache-a/Cache/data_1 512
 blob Library/Caches/osouji-fixture-cache-a/Cache/data_2 256
@@ -43,6 +63,12 @@ blob Code/tool/target/debug/tool 1536
 blob Code/notes/target/keep-me.md 64
 # Outside every category, so this must never be listed either.
 blob Documents/keep-me.txt 16
+# An app to uninstall, with the files it keeps in Library. With OSOUJI_HOME set, apps are looked
+# for only in this folder's Applications, never in the real /Applications.
+app Applications/OsoujiFixture.app com.example.osouji-fixture-app OsoujiFixture
+blob "Library/Application Support/OsoujiFixture/data.db" 128
+blob Library/Preferences/com.example.osouji-fixture-app.plist 4
+blob "Library/Saved Application State/com.example.osouji-fixture-app.savedState/window" 8
 
 # Old enough for the "untouched for 30 days" button to pick it.
 touch -t 202501010000 "$root/Code/web/node_modules/react/index.js"

@@ -22,7 +22,10 @@ export function OverviewPane({
   scanning,
   onOpen,
 }: OverviewPaneProps) {
-  const all = CATEGORY_IDS.flatMap((id) => categories[id].scan?.items ?? []);
+  // Installed apps aren't junk, so they don't count toward what was found.
+  const all = CATEGORY_IDS.filter((id) => !CATEGORY_INFO[id].notJunk).flatMap(
+    (id) => categories[id].scan?.items ?? [],
+  );
   const chosen = CATEGORY_IDS.flatMap((id) =>
     selectedItems(categories[id].scan?.items ?? [], selection[id]),
   );
