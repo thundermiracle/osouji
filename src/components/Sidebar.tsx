@@ -36,7 +36,7 @@ export function Sidebar({
   );
 
   return (
-    <aside className="flex w-64 shrink-0 flex-col border-r border-zinc-200 bg-zinc-100/70 dark:border-zinc-800 dark:bg-zinc-950/50">
+    <aside className="flex w-70 shrink-0 flex-col border-r border-zinc-200 bg-zinc-100/70 dark:border-zinc-800 dark:bg-zinc-950/50">
       {/* Room for the window's traffic lights; dragging here moves the window. */}
       <div data-tauri-drag-region className="h-[52px] shrink-0" />
       <nav className="flex-1 space-y-0.5 overflow-y-auto px-2.5">

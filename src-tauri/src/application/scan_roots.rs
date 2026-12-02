@@ -1,6 +1,6 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use crate::domain::{CategoryId, PathGuard};
+use crate::domain::{CategoryId, FIXED_DEV_CACHES, PathGuard};
 
 /// Folders in the home folder that are never removed, even when a project root lies above them.
 const PROTECTED_IN_HOME: &[&str] = &[
@@ -42,13 +42,37 @@ impl ScanRoots {
         self.home.join("Library/Logs")
     }
 
+    pub fn downloads_dir(&self) -> PathBuf {
+        self.home.join("Downloads")
+    }
+
+    pub fn xdg_cache_dir(&self) -> PathBuf {
+        self.home.join(".cache")
+    }
+
     /// The folders a category's items must lie inside.
     pub fn roots_for(&self, category: CategoryId) -> Vec<PathBuf> {
         match category {
             CategoryId::AppCaches => vec![self.caches_dir()],
+            CategoryId::DevCaches => self.dev_cache_roots(),
             CategoryId::Logs => vec![self.logs_dir()],
             CategoryId::ProjectArtifacts => self.project_roots.clone(),
+            CategoryId::Downloads => vec![self.downloads_dir()],
         }
+    }
+
+    /// The folders that hold the fixed dev caches, then `~/Library/Caches` and `~/.cache`.
+    fn dev_cache_roots(&self) -> Vec<PathBuf> {
+        let parents = FIXED_DEV_CACHES
+            .iter()
+            .filter_map(|rule| self.home.join(rule.path).parent().map(Path::to_path_buf));
+        let mut roots: Vec<PathBuf> = Vec::new();
+        for root in parents.chain([self.caches_dir(), self.xdg_cache_dir()]) {
+            if !roots.contains(&root) {
+                roots.push(root);
+            }
+        }
+        roots
     }
 
     /// A guard that lets through only what lies inside this category's roots.
@@ -104,6 +128,35 @@ mod tests {
         );
         assert_eq!(
             projects.check(Path::new("/Users/me/Library/Caches/x")),
+            Err(GuardError::OutsideAllowedRoots)
+        );
+    }
+
+    #[test]
+    fn dev_caches_and_downloads_are_held_to_their_folders() {
+        let roots = roots();
+        let dev = roots.guard_for(CategoryId::DevCaches);
+        assert_eq!(dev.check(Path::new("/Users/me/.npm/_cacache")), Ok(()));
+        assert_eq!(dev.check(Path::new("/Users/me/.cache/uv")), Ok(()));
+        assert_eq!(
+            dev.check(Path::new("/Users/me/.npm")),
+            Err(GuardError::IsAllowedRoot)
+        );
+        assert_eq!(
+            dev.check(Path::new("/Users/me/.ssh/id_ed25519")),
+            Err(GuardError::OutsideAllowedRoots)
+        );
+        let downloads = roots.guard_for(CategoryId::Downloads);
+        assert_eq!(
+            downloads.check(Path::new("/Users/me/Downloads/app.dmg")),
+            Ok(())
+        );
+        assert_eq!(
+            downloads.check(Path::new("/Users/me/Downloads")),
+            Err(GuardError::IsAllowedRoot)
+        );
+        assert_eq!(
+            downloads.check(Path::new("/Users/me/Documents/app.dmg")),
             Err(GuardError::OutsideAllowedRoots)
         );
     }

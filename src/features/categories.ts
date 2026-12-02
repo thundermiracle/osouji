@@ -1,4 +1,4 @@
-import { Archive, FolderCode, type LucideIcon, ScrollText } from "lucide-react";
+import { Archive, Download, FolderCode, type LucideIcon, Package, ScrollText } from "lucide-react";
 import type { CategoryId, CleanupItem, ItemHint, ScanIssue } from "../backend/contracts";
 import { baseName } from "./format";
 
@@ -8,9 +8,17 @@ export interface CategoryInfo {
   icon: LucideIcon;
   /** Tailwind background of the icon tile. */
   tint: string;
+  /** Scanned only when asked, because macOS first asks the user to allow access. */
+  onDemand?: boolean;
 }
 
-export const CATEGORY_IDS: readonly CategoryId[] = ["appCaches", "logs", "projectArtifacts"];
+export const CATEGORY_IDS: readonly CategoryId[] = [
+  "appCaches",
+  "devCaches",
+  "logs",
+  "projectArtifacts",
+  "downloads",
+];
 
 export const CATEGORY_INFO: Record<CategoryId, CategoryInfo> = {
   appCaches: {
@@ -19,6 +27,13 @@ export const CATEGORY_INFO: Record<CategoryId, CategoryInfo> = {
       "アプリが表示や処理を速くするために保存しているデータです。消してもアプリが必要なときに作り直します。Apple のサービスが使うものなど、念のため未選択にしている項目があります。",
     icon: Archive,
     tint: "bg-orange-500",
+  },
+  devCaches: {
+    title: "開発ツールのキャッシュ",
+    description:
+      "npm・pnpm・Cargo・Homebrew・uv などがダウンロードしたパッケージのキャッシュです。消しても、次に使うときにダウンロードし直されます。どのツールのものか分からないものや、作り直せないものが入りうるものは未選択にしています。",
+    icon: Package,
+    tint: "bg-emerald-600",
   },
   logs: {
     title: "ログ",
@@ -34,36 +49,107 @@ export const CATEGORY_INFO: Record<CategoryId, CategoryInfo> = {
     icon: FolderCode,
     tint: "bg-indigo-500",
   },
+  downloads: {
+    title: "ダウンロード",
+    description:
+      "ダウンロードフォルダの中身です。必要なファイルも混ざっているので、最初は何も選択していません。インストーラ（.dmg・.pkg）や、ずっと前に追加したものから選んでください。",
+    icon: Download,
+    tint: "bg-blue-500",
+    onDemand: true,
+  },
 };
 
-export const HINT_INFO: Record<ItemHint, { label: string; explanation: string }> = {
+/** "caution" hints explain why an item starts unchecked; "info" ones just say what it is. */
+export type HintTone = "caution" | "info";
+
+export const HINT_INFO: Record<ItemHint, { label: string; explanation: string; tone: HintTone }> = {
   appleService: {
     label: "Apple",
     explanation:
       "macOS や Apple のサービスが使っているキャッシュです。消しても通常は作り直されますが、念のため未選択にしています。",
+    tone: "caution",
   },
   keepsState: {
     label: "設定を含む",
     explanation:
       "キャッシュの場所にありますが、ブラウザのプロファイルなど消すと困るデータも入っています。",
+    tone: "caution",
   },
   virtualEnv: {
     label: "Python 仮想環境",
     explanation:
       "手で追加したパッケージが入っているかもしれません。pyproject.toml や requirements.txt から作り直せるか確かめてから選んでください。",
+    tone: "caution",
+  },
+  unknownTool: {
+    label: "不明なツール",
+    explanation:
+      "どのツールのものか分からないため未選択にしています。中身を確かめてから選んでください。",
+    tone: "caution",
+  },
+  mayHoldLocalWork: {
+    label: "手元の成果物",
+    explanation:
+      "mvn install した成果物や、pod repo add したリポジトリなど、ダウンロードし直せないものが入っていることがあります。",
+    tone: "caution",
+  },
+  readOnlyFiles: {
+    label: "書き込み禁止",
+    explanation:
+      "中身が書き込み禁止になっていて、ゴミ箱を空にするときに失敗することがあります。Go なら go clean -modcache で消せます。",
+    tone: "caution",
+  },
+  largeDownloads: {
+    label: "大きなダウンロード",
+    explanation: "AI のモデルなど、ダウンロードし直すと時間がかかるものです。",
+    tone: "caution",
+  },
+  installer: {
+    label: "インストーラ",
+    explanation: "アプリのインストールが済んでいれば、もう要りません。",
+    tone: "info",
+  },
+  partialDownload: {
+    label: "途中のダウンロード",
+    explanation: "ダウンロードが途中で止まったファイルです。",
+    tone: "info",
   },
 };
 
+export interface DateColumn {
+  label: string;
+  of: (item: CleanupItem) => number | null;
+}
+
+const DATE_ADDED: DateColumn = { label: "追加日", of: (item) => item.addedMs };
+const LAST_MODIFIED: DateColumn = { label: "最終更新", of: (item) => item.lastModifiedMs };
+
+/**
+ * The date a category's list shows. Downloads use the date added: a folder unzipped yesterday
+ * can hold files last modified years ago.
+ */
+export function dateColumn(category: CategoryId): DateColumn {
+  return category === "downloads" ? DATE_ADDED : LAST_MODIFIED;
+}
+
 export function issueMessage(category: CategoryId, issue: ScanIssue): string {
   if (issue === "permissionDenied") {
-    return "macOS にアクセスを拒否されました。システム設定の「プライバシーとセキュリティ」→「フルディスクアクセス」で Osouji を許可すると読めるようになります。";
+    return category === "downloads"
+      ? "ダウンロードフォルダへのアクセスが許可されていません。システム設定の「プライバシーとセキュリティ」→「ファイルとフォルダ」で、Osouji の「ダウンロードフォルダ」をオンにしてください。"
+      : "macOS にアクセスを拒否されました。システム設定の「プライバシーとセキュリティ」→「フルディスクアクセス」で Osouji を許可すると読めるようになります。";
   }
   return category === "projectArtifacts"
     ? "プロジェクトのフォルダ（~/Code、~/Projects など）が見つかりませんでした。"
     : "フォルダが見つかりませんでした。";
 }
 
-/** The name shown for an item: its project's folder for project artifacts, else its own name. */
+/**
+ * The name shown for an item: its project's folder for project artifacts, the tool for dev
+ * caches, else its own name.
+ */
 export function itemTitle(item: CleanupItem): string {
-  return item.category === "projectArtifacts" && item.project ? baseName(item.project) : item.name;
+  if (item.category === "projectArtifacts" && item.project) {
+    return baseName(item.project);
+  }
+  return item.tool ?? item.name;
 }

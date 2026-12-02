@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use rayon::prelude::*;
 use serde::Serialize;
 
-use super::ScanRoots;
-use crate::domain::{CategoryId, CleanupItem, ItemHint, cache_hint};
-use crate::infra::{disk_usage, listing, project_walker};
+use super::{ScanRoots, dev_caches};
+use crate::domain::{CategoryId, CleanupItem, ItemHint, cache_hint, download_hint, library_cache};
+use crate::infra::{added_time, disk_usage, listing, project_walker};
 
 /// Why a category came back empty or incomplete.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -22,6 +22,7 @@ pub enum ScanIssue {
 #[serde(rename_all = "camelCase")]
 pub struct CategoryScan {
     pub category: CategoryId,
+    /// The folders that were searched, among those that exist.
     pub roots: Vec<String>,
     pub items: Vec<CleanupItem>,
     pub issue: Option<ScanIssue>,
@@ -31,6 +32,7 @@ pub struct CategoryScan {
 struct Candidate {
     path: PathBuf,
     project: Option<PathBuf>,
+    tool: Option<&'static str>,
     hint: Option<ItemHint>,
 }
 
@@ -38,9 +40,17 @@ struct Candidate {
 /// no space, or whose paths aren't valid UTF-8, are left out.
 pub fn scan(category: CategoryId, roots: &ScanRoots) -> CategoryScan {
     let (candidates, issue) = match category {
-        CategoryId::AppCaches => entries_in(&roots.caches_dir(), roots, cache_hint),
-        CategoryId::Logs => entries_in(&roots.logs_dir(), roots, |_| None),
+        // Dev tools' folders in Caches are listed with the dev caches instead.
+        CategoryId::AppCaches => entries_in(
+            &roots.caches_dir(),
+            roots,
+            |name| library_cache(name).is_none(),
+            cache_hint,
+        ),
+        CategoryId::DevCaches => (dev_cache_candidates(roots), None),
+        CategoryId::Logs => entries_in(&roots.logs_dir(), roots, |_| true, |_| None),
         CategoryId::ProjectArtifacts => project_artifacts(&roots.project_roots),
+        CategoryId::Downloads => entries_in(&roots.downloads_dir(), roots, |_| true, download_hint),
     };
     let mut items: Vec<CleanupItem> = candidates
         .into_par_iter()
@@ -56,6 +66,7 @@ pub fn scan(category: CategoryId, roots: &ScanRoots) -> CategoryScan {
         roots: roots
             .roots_for(category)
             .iter()
+            .filter(|root| root.exists())
             .filter_map(|root| root.to_str().map(str::to_owned))
             .collect(),
         items,
@@ -66,6 +77,7 @@ pub fn scan(category: CategoryId, roots: &ScanRoots) -> CategoryScan {
 fn entries_in(
     dir: &Path,
     roots: &ScanRoots,
+    keep: fn(&str) -> bool,
     hint_for: fn(&str) -> Option<ItemHint>,
 ) -> (Vec<Candidate>, Option<ScanIssue>) {
     let children = match listing::visible_children(dir) {
@@ -76,18 +88,31 @@ fn entries_in(
         .into_iter()
         .filter_map(|path| {
             let name = path.file_name()?.to_str()?;
-            if roots.is_own(name) {
+            if roots.is_own(name) || !keep(name) {
                 return None;
             }
             let hint = hint_for(name);
             Some(Candidate {
                 path,
                 project: None,
+                tool: None,
                 hint,
             })
         })
         .collect();
     (candidates, None)
+}
+
+fn dev_cache_candidates(roots: &ScanRoots) -> Vec<Candidate> {
+    dev_caches::find(roots)
+        .into_iter()
+        .map(|cache| Candidate {
+            path: cache.path,
+            project: None,
+            tool: cache.tool,
+            hint: cache.hint,
+        })
+        .collect()
 }
 
 fn project_artifacts(project_roots: &[PathBuf]) -> (Vec<Candidate>, Option<ScanIssue>) {
@@ -101,6 +126,7 @@ fn project_artifacts(project_roots: &[PathBuf]) -> (Vec<Candidate>, Option<ScanI
         .map(|(path, rule)| Candidate {
             project: path.parent().map(Path::to_path_buf),
             path,
+            tool: None,
             hint: rule.hint,
         })
         .collect();
@@ -125,15 +151,21 @@ fn measure(category: CategoryId, candidate: Candidate) -> Option<CleanupItem> {
     if usage.bytes == 0 {
         return None;
     }
+    let added_ms = match category {
+        CategoryId::Downloads => added_time::date_added_ms(&candidate.path),
+        _ => None,
+    };
     Some(CleanupItem {
         id: path.clone(),
         category,
         path,
         name,
         project,
+        tool: candidate.tool.map(str::to_owned),
         size_bytes: usage.bytes,
         file_count: usage.files,
         last_modified_ms: usage.newest_modified_ms,
+        added_ms,
         default_selected: category.preselects(candidate.hint),
         hint: candidate.hint,
     })
@@ -144,29 +176,37 @@ mod tests {
     use super::*;
     use crate::test_support::{Fixture, item_named};
 
+    fn by_relative_path(fixture: &Fixture, scan: &CategoryScan) -> Vec<String> {
+        let mut paths: Vec<String> = scan
+            .items
+            .iter()
+            .map(|item| fixture.relative(&item.path))
+            .collect();
+        paths.sort();
+        paths
+    }
+
     #[test]
-    fn lists_caches_with_apple_and_stateful_ones_unchecked() {
+    fn lists_app_caches_with_apple_ones_unchecked() {
         let fixture = Fixture::new();
-        fixture.file("Library/Caches/Homebrew/downloads/pkg.tar.gz", 20_000);
+        fixture.file("Library/Caches/com.google.Chrome/Cache/data", 20_000);
         fixture.file("Library/Caches/com.apple.Safari/cache.db", 8_000);
-        fixture.file("Library/Caches/ms-playwright/chromium/chrome", 8_000);
         fixture.file("Library/Caches/AAProfilePicture_1.png", 5_000);
 
         let scan = scan(CategoryId::AppCaches, &fixture.roots());
 
         assert_eq!(scan.issue, None);
-        assert_eq!(scan.items.len(), 4);
-        let homebrew = item_named(&scan, "Homebrew");
-        assert!(homebrew.default_selected);
-        assert!(homebrew.size_bytes >= 20_000);
-        assert_eq!(homebrew.file_count, 1);
-        assert!(homebrew.last_modified_ms.is_some());
+        assert_eq!(scan.items.len(), 3);
+        let chrome = item_named(&scan, "com.google.Chrome");
+        assert!(chrome.default_selected);
+        assert!(chrome.size_bytes >= 20_000);
+        assert_eq!(chrome.file_count, 1);
+        assert!(chrome.last_modified_ms.is_some());
         let safari = item_named(&scan, "com.apple.Safari");
         assert!(!safari.default_selected);
         assert_eq!(safari.hint, Some(ItemHint::AppleService));
-        assert!(!item_named(&scan, "ms-playwright").default_selected);
         assert!(!item_named(&scan, "AAProfilePicture_1.png").default_selected);
-        assert_eq!(scan.items[0].name, "Homebrew", "largest first");
+        assert_eq!(scan.items[0].name, "com.google.Chrome", "largest first");
     }
 
     #[test]
@@ -182,6 +222,94 @@ mod tests {
         let names: Vec<&str> = caches.items.iter().map(|item| item.name.as_str()).collect();
         assert_eq!(names, ["com.example.app"]);
         assert!(scan(CategoryId::Logs, &fixture.roots()).items.is_empty());
+    }
+
+    #[test]
+    fn lists_dev_tool_caches_wherever_they_live() {
+        let fixture = Fixture::new();
+        fixture.file(".npm/_cacache/content-v2/sha512/ab", 9_000);
+        fixture.file("Library/pnpm/store/v10/files/00/ab", 9_000);
+        fixture.file(".cargo/registry/cache/index.crates.io/serde.crate", 9_000);
+        fixture.file(".cargo/bin/cargo", 9_000);
+        fixture.file("go/pkg/mod/example.com/lib@v1.0.0/lib.go", 9_000);
+        fixture.file("Library/Caches/Homebrew/downloads/wget.tar.gz", 9_000);
+        fixture.file("Library/Caches/ms-playwright/chromium/chrome", 9_000);
+        fixture.file("Library/Caches/com.google.Chrome/Cache/data", 9_000);
+        fixture.file(".cache/uv/archive-v0/x", 9_000);
+        fixture.file(".cache/huggingface/hub/model.safetensors", 9_000);
+        fixture.file(".cache/mystery-tool/state", 9_000);
+
+        let dev = scan(CategoryId::DevCaches, &fixture.roots());
+
+        assert_eq!(
+            by_relative_path(&fixture, &dev),
+            [
+                ".cache/huggingface",
+                ".cache/mystery-tool",
+                ".cache/uv",
+                ".cargo/registry",
+                ".npm/_cacache",
+                "Library/Caches/Homebrew",
+                "Library/Caches/ms-playwright",
+                "Library/pnpm/store",
+                "go/pkg/mod",
+            ]
+        );
+        let homebrew = item_named(&dev, "Homebrew");
+        assert_eq!(homebrew.tool.as_deref(), Some("Homebrew"));
+        assert!(homebrew.default_selected);
+        assert!(item_named(&dev, "_cacache").default_selected);
+        assert!(item_named(&dev, "uv").default_selected);
+        for (name, hint) in [
+            ("mod", ItemHint::ReadOnlyFiles),
+            ("ms-playwright", ItemHint::KeepsState),
+            ("huggingface", ItemHint::LargeDownloads),
+            ("mystery-tool", ItemHint::UnknownTool),
+        ] {
+            let item = item_named(&dev, name);
+            assert_eq!(item.hint, Some(hint), "{name}");
+            assert!(!item.default_selected, "{name}");
+        }
+        assert_eq!(item_named(&dev, "mystery-tool").tool, None);
+
+        let app = scan(CategoryId::AppCaches, &fixture.roots());
+        let app_names: Vec<&str> = app.items.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(
+            app_names,
+            ["com.google.Chrome"],
+            "dev tools aren't listed twice"
+        );
+    }
+
+    #[test]
+    fn lists_downloads_unchecked_with_their_kind_and_date_added() {
+        let fixture = Fixture::new();
+        fixture.file("Downloads/Docker.dmg", 9_000);
+        fixture.file("Downloads/video.mp4.crdownload", 9_000);
+        fixture.file("Downloads/report.pdf", 9_000);
+        fixture.file("Downloads/.DS_Store", 9_000);
+
+        let scan = scan(CategoryId::Downloads, &fixture.roots());
+
+        assert_eq!(
+            by_relative_path(&fixture, &scan),
+            [
+                "Downloads/Docker.dmg",
+                "Downloads/report.pdf",
+                "Downloads/video.mp4.crdownload",
+            ]
+        );
+        assert!(scan.items.iter().all(|item| !item.default_selected));
+        assert!(scan.items.iter().all(|item| item.added_ms.is_some()));
+        assert_eq!(
+            item_named(&scan, "Docker.dmg").hint,
+            Some(ItemHint::Installer)
+        );
+        assert_eq!(
+            item_named(&scan, "video.mp4.crdownload").hint,
+            Some(ItemHint::PartialDownload)
+        );
+        assert_eq!(item_named(&scan, "report.pdf").hint, None);
     }
 
     #[test]
@@ -203,6 +331,7 @@ mod tests {
 
         assert!(scan.items.is_empty());
         assert_eq!(scan.issue, Some(ScanIssue::RootMissing));
+        assert!(scan.roots.is_empty(), "only folders that exist are shown");
     }
 
     #[test]
@@ -221,14 +350,8 @@ mod tests {
 
         let scan = scan(CategoryId::ProjectArtifacts, &fixture.roots());
 
-        let mut found: Vec<String> = scan
-            .items
-            .iter()
-            .map(|item| fixture.relative(&item.path))
-            .collect();
-        found.sort();
         assert_eq!(
-            found,
+            by_relative_path(&fixture, &scan),
             ["Code/ml/.venv", "Code/tool/target", "Code/web/node_modules"]
         );
         assert!(scan.items.iter().all(|item| !item.default_selected));
@@ -255,13 +378,15 @@ mod tests {
     }
 
     /// Scans this Mac's real home folder and prints what it found, removing nothing:
-    /// `cargo test --release -- --ignored --nocapture scans_this_mac`.
+    /// `cargo test --release -- --ignored --nocapture scans_this_mac`. Downloads is left out:
+    /// reading it from a terminal makes macOS ask that terminal for access.
     #[test]
     #[ignore = "reads the real home folder"]
     fn scans_this_mac() {
         let environment = crate::infra::environment::resolve("com.thundermiracle.osouji");
         for category in [
             CategoryId::AppCaches,
+            CategoryId::DevCaches,
             CategoryId::Logs,
             CategoryId::ProjectArtifacts,
         ] {
@@ -282,11 +407,14 @@ mod tests {
                 started.elapsed(),
                 scan.issue
             );
-            for item in scan.items.iter().take(6) {
+            for item in scan.items.iter().take(8) {
                 println!(
-                    "  {:>7} MB  {}{}",
+                    "  {:>7} MB  {}{}{}",
                     item.size_bytes / 1_000_000,
                     item.path,
+                    item.hint
+                        .map(|hint| format!("  [{hint:?}]"))
+                        .unwrap_or_default(),
                     if item.default_selected {
                         "  [preselected]"
                     } else {

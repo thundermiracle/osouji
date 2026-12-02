@@ -12,6 +12,9 @@ interface ItemTableProps {
   selected: ReadonlySet<string>;
   home: string;
   now: number;
+  /** What the date column shows, and its heading. */
+  dateLabel: string;
+  dateOf: (item: CleanupItem) => number | null;
   busy: boolean;
   onToggle: (id: string) => void;
   onSelect: (ids: Iterable<string>) => void;
@@ -23,13 +26,15 @@ export function ItemTable({
   selected,
   home,
   now,
+  dateLabel,
+  dateOf,
   busy,
   onToggle,
   onSelect,
   onReveal,
 }: ItemTableProps) {
   const [order, setOrder] = useState<SortOrder>({ key: "size", descending: true });
-  const sorted = useMemo(() => sortItems(items, order, itemTitle), [items, order]);
+  const sorted = useMemo(() => sortItems(items, order, itemTitle, dateOf), [items, order, dateOf]);
   const checkedCount = items.filter((item) => selected.has(item.id)).length;
   const allChecked = checkedCount === items.length;
 
@@ -64,7 +69,7 @@ export function ItemTable({
               <SortHeader label="名前" sortKey="name" order={order} onSort={sortBy} />
             </th>
             <th className="text-left font-normal">
-              <SortHeader label="最終更新" sortKey="modified" order={order} onSort={sortBy} />
+              <SortHeader label={dateLabel} sortKey="date" order={order} onSort={sortBy} />
             </th>
             <th className="pr-8 text-right font-normal">
               <SortHeader label="サイズ" sortKey="size" order={order} onSort={sortBy} />
@@ -78,7 +83,7 @@ export function ItemTable({
               item={item}
               checked={selected.has(item.id)}
               home={home}
-              now={now}
+              date={formatAge(dateOf(item), now)}
               busy={busy}
               onToggle={onToggle}
               onReveal={onReveal}
@@ -122,7 +127,7 @@ function ItemRow({
   item,
   checked,
   home,
-  now,
+  date,
   busy,
   onToggle,
   onReveal,
@@ -130,7 +135,7 @@ function ItemRow({
   item: CleanupItem;
   checked: boolean;
   home: string;
-  now: number;
+  date: string;
   busy: boolean;
   onToggle: (id: string) => void;
   onReveal: (id: string) => void;
@@ -168,7 +173,12 @@ function ItemRow({
               {hint && (
                 <span
                   title={hint.explanation}
-                  className="shrink-0 rounded-full border border-amber-300 px-1.5 text-[10px] leading-4 text-amber-700 dark:border-amber-700 dark:text-amber-300"
+                  className={clsx(
+                    "shrink-0 rounded-full border px-1.5 text-[10px] leading-4",
+                    hint.tone === "caution"
+                      ? "border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-300"
+                      : "border-sky-300 text-sky-700 dark:border-sky-700 dark:text-sky-300",
+                  )}
                 >
                   {hint.label}
                 </span>
@@ -189,7 +199,7 @@ function ItemRow({
           </button>
         </div>
       </td>
-      <td className="text-[12px] text-zinc-500">{formatAge(item.lastModifiedMs, now)}</td>
+      <td className="text-[12px] text-zinc-500">{date}</td>
       <td className="pr-8 text-right tabular-nums">{formatBytes(item.sizeBytes)}</td>
     </tr>
   );

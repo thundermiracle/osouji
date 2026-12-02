@@ -1,4 +1,5 @@
 mod cleaner;
+mod dev_caches;
 mod item_registry;
 mod scan_roots;
 mod scanner;

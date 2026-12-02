@@ -5,7 +5,9 @@ mod interface;
 #[cfg(test)]
 mod test_support;
 
-use interface::commands::{clean_items, get_environment, reveal_item, scan_category};
+use interface::commands::{
+    clean_items, get_environment, open_files_and_folders_settings, reveal_item, scan_category,
+};
 use interface::state::AppState;
 
 pub fn run() {
@@ -17,7 +19,8 @@ pub fn run() {
             get_environment,
             scan_category,
             clean_items,
-            reveal_item
+            reveal_item,
+            open_files_and_folders_settings
         ])
         .run(context)
         .expect("error while running tauri application");

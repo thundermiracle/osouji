@@ -1,7 +1,16 @@
 // What the Rust commands send and receive; field names follow their serde camelCase output.
 
-export type CategoryId = "appCaches" | "logs" | "projectArtifacts";
-export type ItemHint = "appleService" | "keepsState" | "virtualEnv";
+export type CategoryId = "appCaches" | "devCaches" | "logs" | "projectArtifacts" | "downloads";
+export type ItemHint =
+  | "appleService"
+  | "keepsState"
+  | "virtualEnv"
+  | "unknownTool"
+  | "mayHoldLocalWork"
+  | "readOnlyFiles"
+  | "largeDownloads"
+  | "installer"
+  | "partialDownload";
 export type ScanIssue = "rootMissing" | "permissionDenied";
 export type DeleteMode = "trash" | "permanent";
 export type FailureReason = "notScanned" | "refused" | "missing" | "permissionDenied" | "failed";
@@ -13,10 +22,14 @@ export interface CleanupItem {
   name: string;
   /** The project folder, for project artifacts. */
   project: string | null;
+  /** The tool that keeps this cache, for dev caches. */
+  tool: string | null;
   sizeBytes: number;
   fileCount: number;
   /** The newest modification time of anything inside, in milliseconds since the Unix epoch. */
   lastModifiedMs: number | null;
+  /** When it was put in its folder (Finder's "Date Added"), for downloads. */
+  addedMs: number | null;
   defaultSelected: boolean;
   hint: ItemHint | null;
 }

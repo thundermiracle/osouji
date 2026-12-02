@@ -1,17 +1,51 @@
-import { RefreshCw, Sparkles, TriangleExclamationPoint } from "lucide-react";
+import { RefreshCw, Settings, Sparkles, TriangleExclamationPoint } from "lucide-react";
 import type { ReactNode } from "react";
-import type { CategoryId } from "../backend/contracts";
-import { CATEGORY_INFO, issueMessage } from "../features/categories";
+import type { CategoryId, CleanupItem } from "../backend/contracts";
+import { CATEGORY_INFO, dateColumn, issueMessage } from "../features/categories";
 import { formatBytes, formatCount, shortenHome } from "../features/format";
-import { defaultIds, idsUntouchedFor, totalBytes } from "../features/selection";
+import { defaultIds, idsOlderThan, idsWithHint, totalBytes } from "../features/selection";
 import type { CategoryState } from "../features/useCleanup";
 import { ItemTable } from "./ItemTable";
 import { Button } from "./ui/Button";
 import { IconTile } from "./ui/IconTile";
 import { Spinner } from "./ui/Spinner";
 
-/** Project folders untouched this long are the ones the quick-select button picks. */
+/** Project folders untouched this long are what the quick-select button picks. */
 const STALE_PROJECT_DAYS = 30;
+/** Downloads added this long ago are what the quick-select button picks. */
+const OLD_DOWNLOAD_DAYS = 90;
+
+interface QuickSelect {
+  label: string;
+  ids: (items: readonly CleanupItem[], now: number) => Iterable<string>;
+}
+
+/** Buttons that check a sensible part of a category, besides all and none. */
+function quickSelects(category: CategoryId): QuickSelect[] {
+  const dateOf = dateColumn(category).of;
+  switch (category) {
+    case "projectArtifacts":
+      return [
+        {
+          label: `${STALE_PROJECT_DAYS}日以上触っていないものを選択`,
+          ids: (items, now) => idsOlderThan(items, STALE_PROJECT_DAYS, now, dateOf),
+        },
+      ];
+    case "downloads":
+      return [
+        {
+          label: "インストーラなどを選択",
+          ids: (items) => idsWithHint(items, ["installer", "partialDownload"]),
+        },
+        {
+          label: `${OLD_DOWNLOAD_DAYS}日以上前に追加したものを選択`,
+          ids: (items, now) => idsOlderThan(items, OLD_DOWNLOAD_DAYS, now, dateOf),
+        },
+      ];
+    default:
+      return [{ label: "おすすめに戻す", ids: (items) => defaultIds(items) }];
+  }
+}
 
 interface CategoryPaneProps {
   category: CategoryId;
@@ -23,6 +57,7 @@ interface CategoryPaneProps {
   onSelect: (ids: Iterable<string>) => void;
   onRescan: () => void;
   onReveal: (id: string) => void;
+  onOpenSettings: () => void;
 }
 
 export function CategoryPane({
@@ -35,12 +70,14 @@ export function CategoryPane({
   onSelect,
   onRescan,
   onReveal,
+  onOpenSettings,
 }: CategoryPaneProps) {
   const info = CATEGORY_INFO[category];
+  const date = dateColumn(category);
   const items = state.scan?.items ?? [];
   const scanning = state.status === "scanning";
   const now = Date.now();
-  const roots = (state.scan?.roots ?? []).map((root) => shortenHome(root, home));
+  const roots = (state.scan?.roots ?? []).map((root) => shortenHome(root, home)).join("、");
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -52,8 +89,8 @@ export function CategoryPane({
           <IconTile icon={info.icon} tint={info.tint} size="lg" />
           <div className="min-w-0 flex-1">
             <h1 className="text-[20px] leading-tight font-semibold">{info.title}</h1>
-            <p className="truncate text-[12px] text-zinc-500">
-              {roots.length > 0 ? `${roots.join("、")} を検索` : " "}
+            <p className="truncate text-[12px] text-zinc-500" title={roots}>
+              {roots ? `${roots} を検索` : " "}
             </p>
           </div>
           <div className="shrink-0 text-right">
@@ -79,23 +116,16 @@ export function CategoryPane({
           <Button size="sm" onClick={() => onSelect([])} disabled={busy || selected.size === 0}>
             選択解除
           </Button>
-          {category === "projectArtifacts" ? (
+          {quickSelects(category).map((quick) => (
             <Button
+              key={quick.label}
               size="sm"
-              onClick={() => onSelect(idsUntouchedFor(items, STALE_PROJECT_DAYS, now))}
+              onClick={() => onSelect(quick.ids(items, now))}
               disabled={busy || items.length === 0}
             >
-              {STALE_PROJECT_DAYS}日以上触っていないものを選択
+              {quick.label}
             </Button>
-          ) : (
-            <Button
-              size="sm"
-              onClick={() => onSelect(defaultIds(items))}
-              disabled={busy || items.length === 0}
-            >
-              おすすめに戻す
-            </Button>
-          )}
+          ))}
           <Button
             size="sm"
             variant="ghost"
@@ -104,11 +134,22 @@ export function CategoryPane({
             className="ml-auto"
           >
             <RefreshCw className="size-3.5" aria-hidden />
-            再スキャン
+            {state.status === "idle" ? "スキャン" : "再スキャン"}
           </Button>
         </div>
       </header>
-      {state.status === "failed" ? (
+      {state.status === "idle" ? (
+        <EmptyState
+          icon={<info.icon className="size-6 text-zinc-400" aria-hidden />}
+          title="まだスキャンしていません"
+          detail="スキャンすると、macOS がこのフォルダへのアクセスを許可するか尋ねます。許可すると、次からは起動したときにスキャンします。"
+          action={
+            <Button variant="primary" onClick={onRescan} disabled={busy}>
+              スキャンする
+            </Button>
+          }
+        />
+      ) : state.status === "failed" ? (
         <EmptyState
           icon={<TriangleExclamationPoint className="size-6 text-amber-500" aria-hidden />}
           title="スキャンに失敗しました"
@@ -123,6 +164,14 @@ export function CategoryPane({
             state.scan?.issue ? "スキャンできませんでした" : "消せるものは見つかりませんでした"
           }
           detail={state.scan?.issue ? issueMessage(category, state.scan.issue) : undefined}
+          action={
+            state.scan?.issue === "permissionDenied" && category === "downloads" ? (
+              <Button onClick={onOpenSettings}>
+                <Settings className="size-4" aria-hidden />
+                システム設定を開く
+              </Button>
+            ) : undefined
+          }
         />
       ) : (
         <ItemTable
@@ -130,6 +179,8 @@ export function CategoryPane({
           selected={selected}
           home={home}
           now={now}
+          dateLabel={date.label}
+          dateOf={date.of}
           busy={busy}
           onToggle={onToggle}
           onSelect={onSelect}
@@ -140,12 +191,23 @@ export function CategoryPane({
   );
 }
 
-function EmptyState({ icon, title, detail }: { icon: ReactNode; title: string; detail?: string }) {
+function EmptyState({
+  icon,
+  title,
+  detail,
+  action,
+}: {
+  icon: ReactNode;
+  title: string;
+  detail?: string;
+  action?: ReactNode;
+}) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 px-8 pb-10 text-center text-zinc-500">
       {icon}
       <p className="text-[14px] font-medium text-zinc-700 dark:text-zinc-300">{title}</p>
       {detail && <p className="max-w-md text-[12px] leading-relaxed">{detail}</p>}
+      {action && <div className="mt-2">{action}</div>}
     </div>
   );
 }

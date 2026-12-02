@@ -14,4 +14,6 @@ export const backend = {
   cleanItems: (ids: readonly string[], mode: DeleteMode) =>
     invoke<CleanReport>("clean_items", { ids, mode }),
   revealItem: (id: string) => invoke<void>("reveal_item", { id }),
+  /** Opens Privacy & Security → Files and Folders in System Settings. */
+  openFilesAndFoldersSettings: () => invoke<void>("open_files_and_folders_settings"),
 };

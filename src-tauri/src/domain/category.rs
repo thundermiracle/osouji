@@ -6,21 +6,25 @@ use super::ItemHint;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CategoryId {
-    /// Folders and files directly inside `~/Library/Caches`.
+    /// Folders and files directly inside `~/Library/Caches`, apart from dev tools' caches.
     AppCaches,
+    /// Caches that dev tools keep in the home folder, in `~/.cache` and in `~/Library/Caches`.
+    DevCaches,
     /// Folders and files directly inside `~/Library/Logs`.
     Logs,
     /// Dependency and build folders inside projects, such as `node_modules` next to `package.json`.
     ProjectArtifacts,
+    /// Files and folders directly inside `~/Downloads`.
+    Downloads,
 }
 
 impl CategoryId {
     /// Whether an item starts out checked. Only caches and logs do, and only when nothing about
-    /// the item calls for a second look; project folders are always the user's call.
+    /// the item calls for a second look; project folders and downloads are always the user's call.
     pub fn preselects(self, hint: Option<ItemHint>) -> bool {
         match self {
-            CategoryId::AppCaches | CategoryId::Logs => hint.is_none(),
-            CategoryId::ProjectArtifacts => false,
+            CategoryId::AppCaches | CategoryId::DevCaches | CategoryId::Logs => hint.is_none(),
+            CategoryId::ProjectArtifacts | CategoryId::Downloads => false,
         }
     }
 }
@@ -32,14 +36,35 @@ mod tests {
     #[test]
     fn caches_and_logs_are_preselected_unless_hinted() {
         assert!(CategoryId::AppCaches.preselects(None));
+        assert!(CategoryId::DevCaches.preselects(None));
         assert!(CategoryId::Logs.preselects(None));
         assert!(!CategoryId::AppCaches.preselects(Some(ItemHint::AppleService)));
-        assert!(!CategoryId::AppCaches.preselects(Some(ItemHint::KeepsState)));
+        assert!(!CategoryId::DevCaches.preselects(Some(ItemHint::UnknownTool)));
     }
 
     #[test]
-    fn project_artifacts_are_never_preselected() {
+    fn project_artifacts_and_downloads_are_never_preselected() {
         assert!(!CategoryId::ProjectArtifacts.preselects(None));
         assert!(!CategoryId::ProjectArtifacts.preselects(Some(ItemHint::VirtualEnv)));
+        assert!(!CategoryId::Downloads.preselects(None));
+        assert!(!CategoryId::Downloads.preselects(Some(ItemHint::Installer)));
+    }
+
+    #[test]
+    fn names_match_the_ones_the_window_sends() {
+        for (category, name) in [
+            (CategoryId::AppCaches, "appCaches"),
+            (CategoryId::DevCaches, "devCaches"),
+            (CategoryId::Logs, "logs"),
+            (CategoryId::ProjectArtifacts, "projectArtifacts"),
+            (CategoryId::Downloads, "downloads"),
+        ] {
+            let json = format!("\"{name}\"");
+            assert_eq!(serde_json::to_string(&category).expect("serialize"), json);
+            assert_eq!(
+                serde_json::from_str::<CategoryId>(&json).expect("deserialize"),
+                category
+            );
+        }
     }
 }

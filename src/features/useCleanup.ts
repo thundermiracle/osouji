@@ -8,7 +8,8 @@ import type {
   DeleteMode,
   EnvironmentInfo,
 } from "../backend/contracts";
-import { CATEGORY_IDS } from "./categories";
+import { CATEGORY_IDS, CATEGORY_INFO } from "./categories";
+import { rememberScanAtLaunch, scansAtLaunch } from "./onDemandScans";
 import {
   defaultIds,
   emptySelection,
@@ -19,7 +20,8 @@ import {
 } from "./selection";
 
 export interface CategoryState {
-  status: "scanning" | "done" | "failed";
+  /** "idle" means not scanned yet: the category waits for the user to ask. */
+  status: "idle" | "scanning" | "done" | "failed";
   scan: CategoryScan | null;
   error: string | null;
 }
@@ -33,29 +35,39 @@ export interface CleanOutcome {
   items: ReadonlyMap<string, CleanupItem>;
 }
 
-const SCANNING: CategoryState = { status: "scanning", scan: null, error: null };
+/** Whether a category is scanned without being asked: macOS-guarded ones only once that worked. */
+function scansUnasked(category: CategoryId): boolean {
+  return !CATEGORY_INFO[category].onDemand || scansAtLaunch(category);
+}
 
-/** Scans every category, tracks what's checked, and cleans what the user confirmed. */
+function initialStates(): CategoryStates {
+  return Object.fromEntries(
+    CATEGORY_IDS.map((category) => [
+      category,
+      { status: scansUnasked(category) ? "scanning" : "idle", scan: null, error: null },
+    ]),
+  ) as CategoryStates;
+}
+
+/** Scans the categories, tracks what's checked, and cleans what the user confirmed. */
 export function useCleanup() {
   const [environment, setEnvironment] = useState<EnvironmentInfo | null>(null);
-  const [categories, setCategories] = useState<CategoryStates>({
-    appCaches: SCANNING,
-    logs: SCANNING,
-    projectArtifacts: SCANNING,
-  });
+  const [categories, setCategories] = useState<CategoryStates>(initialStates);
   const [selection, setSelection] = useState<Selection>(emptySelection);
   const [cleaning, setCleaning] = useState(false);
   const [outcome, setOutcome] = useState<CleanOutcome | null>(null);
   // A newer scan of a category makes the results of an older one stale.
-  const scanGenerations = useRef<Record<CategoryId, number>>({
-    appCaches: 0,
-    logs: 0,
-    projectArtifacts: 0,
-  });
+  const scanGenerations = useRef(
+    Object.fromEntries(CATEGORY_IDS.map((category) => [category, 0])) as Record<CategoryId, number>,
+  );
+  // Read inside scanCategory without making it change whenever the environment does.
+  const environmentRef = useRef<EnvironmentInfo | null>(null);
 
   const refreshEnvironment = useCallback(async () => {
     try {
-      setEnvironment(await backend.getEnvironment());
+      const next = await backend.getEnvironment();
+      environmentRef.current = next;
+      setEnvironment(next);
     } catch (error) {
       console.error("get_environment failed", error);
     }
@@ -72,6 +84,11 @@ export function useCleanup() {
       const scan = await backend.scanCategory(category);
       if (generation !== scanGenerations.current[category]) {
         return;
+      }
+      // A scan of a test folder says nothing about whether macOS lets the real one be read, and
+      // the test shares this storage with the real app.
+      if (CATEGORY_INFO[category].onDemand && environmentRef.current?.fixtureMode === false) {
+        rememberScanAtLaunch(category, scan.issue !== "permissionDenied");
       }
       setCategories((previous) => ({
         ...previous,
@@ -93,7 +110,9 @@ export function useCleanup() {
     setOutcome(null);
     void refreshEnvironment();
     for (const category of CATEGORY_IDS) {
-      void scanCategory(category);
+      if (scansUnasked(category)) {
+        void scanCategory(category);
+      }
     }
   }, [refreshEnvironment, scanCategory]);
 

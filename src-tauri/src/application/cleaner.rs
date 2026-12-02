@@ -4,7 +4,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::{ItemRegistry, RegisteredItem, ScanRoots};
+use super::{ItemRegistry, RegisteredItem, ScanRoots, dev_caches};
 use crate::domain::{CategoryId, DeleteMode};
 use crate::infra::project_walker;
 
@@ -103,8 +103,10 @@ fn still_a_candidate(item: &RegisteredItem, roots: &ScanRoots) -> Result<(), Fai
     let parent = item.path.parent();
     let fits_rule = match item.category {
         CategoryId::AppCaches => parent == Some(roots.caches_dir().as_path()),
+        CategoryId::DevCaches => dev_caches::is_dev_cache(roots, &item.path),
         CategoryId::Logs => parent == Some(roots.logs_dir().as_path()),
         CategoryId::ProjectArtifacts => project_walker::artifact_rule_at(&item.path).is_some(),
+        CategoryId::Downloads => parent == Some(roots.downloads_dir().as_path()),
     };
     match fs::symlink_metadata(&item.path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -132,7 +134,7 @@ mod tests {
     use super::*;
     use crate::application::scan;
     use crate::domain::CleanupItem;
-    use crate::test_support::Fixture;
+    use crate::test_support::{Fixture, unscanned_item};
 
     /// Records what it was asked to remove and deletes it from the fixture, never the Trash.
     #[derive(Default)]
@@ -224,18 +226,7 @@ mod tests {
         let mut registry = ItemRegistry::default();
         registry.replace_category(
             CategoryId::AppCaches,
-            &[CleanupItem {
-                id: documents.clone(),
-                category: CategoryId::AppCaches,
-                path: documents.clone(),
-                name: "Documents".into(),
-                project: None,
-                size_bytes: 4_000,
-                file_count: 1,
-                last_modified_ms: None,
-                default_selected: true,
-                hint: None,
-            }],
+            &[unscanned_item(CategoryId::AppCaches, &documents)],
         );
         let remover = FakeRemover::default();
 
@@ -271,6 +262,61 @@ mod tests {
 
         assert_eq!(report.failed[0].reason, FailureReason::Refused);
         assert!(fixture.exists("Code/web/node_modules/react/index.js"));
+    }
+
+    #[test]
+    fn removes_a_dev_cache_but_refuses_the_tool_beside_it() {
+        let fixture = Fixture::new();
+        fixture.file(".cargo/registry/cache/index.crates.io/serde.crate", 4_000);
+        fixture.file(".cargo/bin/cargo", 4_000);
+        let (mut registry, mut items) = scanned(&fixture, CategoryId::DevCaches);
+        let cargo_bin = fixture
+            .path(".cargo/bin")
+            .to_str()
+            .expect("utf-8")
+            .to_owned();
+        items.push(unscanned_item(CategoryId::DevCaches, &cargo_bin));
+        registry.replace_category(CategoryId::DevCaches, &items);
+        let ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
+
+        let report = clean(
+            &ids,
+            DeleteMode::Permanent,
+            &mut registry,
+            &fixture.roots(),
+            &FakeRemover::default(),
+        );
+
+        assert_eq!(report.removed.len(), 1);
+        assert_eq!(report.failed.len(), 1);
+        assert_eq!(report.failed[0].id, cargo_bin);
+        assert_eq!(report.failed[0].reason, FailureReason::Refused);
+        assert!(!fixture.exists(".cargo/registry"));
+        assert!(fixture.exists(".cargo/bin/cargo"));
+    }
+
+    #[test]
+    fn removes_a_download_and_nothing_beside_it() {
+        let fixture = Fixture::new();
+        fixture.file("Downloads/installer/Setup.pkg", 4_000);
+        fixture.file("Downloads/keep/notes.md", 4_000);
+        let (mut registry, items) = scanned(&fixture, CategoryId::Downloads);
+        let installer = items
+            .iter()
+            .find(|item| item.name == "installer")
+            .expect("installer");
+
+        let report = clean(
+            std::slice::from_ref(&installer.id),
+            DeleteMode::Trash,
+            &mut registry,
+            &fixture.roots(),
+            &FakeRemover::default(),
+        );
+
+        assert_eq!(report.removed.len(), 1);
+        assert!(!fixture.exists("Downloads/installer"));
+        assert!(fixture.exists("Downloads/keep/notes.md"));
     }
 
     #[test]

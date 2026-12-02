@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 use crate::application::{CategoryScan, ScanRoots};
-use crate::domain::CleanupItem;
+use crate::domain::{CategoryId, CleanupItem};
 
 /// A throwaway folder standing in for the home folder, with projects under `Code`.
 pub struct Fixture {
@@ -64,4 +64,25 @@ pub fn item_named<'a>(scan: &'a CategoryScan, name: &str) -> &'a CleanupItem {
         .iter()
         .find(|item| item.name == name)
         .unwrap_or_else(|| panic!("no item named {name}"))
+}
+
+/// An item no scan produced, for checking what happens when one turns up anyway.
+pub fn unscanned_item(category: CategoryId, path: &str) -> CleanupItem {
+    CleanupItem {
+        id: path.into(),
+        category,
+        path: path.into(),
+        name: Path::new(path)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        project: None,
+        tool: None,
+        size_bytes: 4_000,
+        file_count: 1,
+        last_modified_ms: None,
+        added_ms: None,
+        default_selected: true,
+        hint: None,
+    }
 }

@@ -92,6 +92,17 @@ pub fn reveal_item(id: String, state: State<'_, AppState>) -> Result<(), String>
     Ok(())
 }
 
+/// Opens System Settings at Privacy & Security → Files and Folders, where access to the
+/// Downloads folder is turned back on after it was refused.
+#[tauri::command]
+pub fn open_files_and_folders_settings() -> Result<(), String> {
+    Command::new("/usr/bin/open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")
+        .status()
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 fn display(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }

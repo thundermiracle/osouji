@@ -1,9 +1,11 @@
 use std::fs;
 use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use trash::TrashContext;
 use trash::macos::{DeleteMethod, TrashContextExtMacos};
+use walkdir::WalkDir;
 
 use crate::application::Remover;
 use crate::domain::DeleteMode;
@@ -40,10 +42,34 @@ fn move_to_trash(path: &Path) -> io::Result<()> {
 
 /// Deletes `path` for good. `remove_dir_all` doesn't follow symbolic links inside it.
 fn delete(path: &Path) -> io::Result<()> {
-    if fs::symlink_metadata(path)?.is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
+    if !fs::symlink_metadata(path)?.is_dir() {
+        return fs::remove_file(path);
+    }
+    match fs::remove_dir_all(path) {
+        // Some caches, such as Go's module cache, keep their folders read-only.
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            make_folders_writable(path);
+            fs::remove_dir_all(path)
+        }
+        result => result,
+    }
+}
+
+/// Lets the owner change every folder under `root`, which is about to be deleted anyway.
+fn make_folders_writable(root: &Path) {
+    let walker = WalkDir::new(root)
+        .follow_links(false)
+        .follow_root_links(false)
+        .same_file_system(true);
+    for entry in walker.into_iter().flatten() {
+        if !entry.file_type().is_dir() {
+            continue;
+        }
+        if let Ok(metadata) = entry.metadata() {
+            let mut permissions = metadata.permissions();
+            permissions.set_mode(permissions.mode() | 0o700);
+            let _ = fs::set_permissions(entry.path(), permissions);
+        }
     }
 }
 
@@ -69,6 +95,26 @@ mod tests {
 
         assert!(!fixture.exists("Library/Caches/app"));
         assert!(!fixture.exists("Library/Logs/one.log"));
+    }
+
+    #[test]
+    fn deletes_read_only_folders_for_good() {
+        let fixture = Fixture::new();
+        fixture.file("go/pkg/mod/example.com/lib@v1.0.0/lib.go", 1_000);
+        for folder in [
+            "go/pkg/mod/example.com/lib@v1.0.0",
+            "go/pkg/mod/example.com",
+        ] {
+            fs::set_permissions(fixture.path(folder), fs::Permissions::from_mode(0o555))
+                .expect("make read-only");
+        }
+
+        SystemRemover
+            .remove(&fixture.path("go/pkg/mod"), DeleteMode::Permanent)
+            .expect("read-only folders");
+
+        assert!(!fixture.exists("go/pkg/mod"));
+        assert!(fixture.exists("go/pkg"));
     }
 
     #[test]

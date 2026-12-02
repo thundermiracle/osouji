@@ -1,11 +1,17 @@
-import type { CategoryId, CleanupItem } from "../backend/contracts";
+import type { CategoryId, CleanupItem, ItemHint } from "../backend/contracts";
 import { DAY_MS } from "./format";
 
 /** The checked item ids of each category. */
 export type Selection = Readonly<Record<CategoryId, ReadonlySet<string>>>;
 
 export function emptySelection(): Selection {
-  return { appCaches: new Set(), logs: new Set(), projectArtifacts: new Set() };
+  return {
+    appCaches: new Set(),
+    devCaches: new Set(),
+    logs: new Set(),
+    projectArtifacts: new Set(),
+    downloads: new Set(),
+  };
 }
 
 /** The ids a fresh scan starts with checked. */
@@ -39,14 +45,24 @@ export function withoutIds(selection: Selection, ids: ReadonlySet<string>): Sele
   return next;
 }
 
-/** Ids of the items in which nothing has changed for at least `days` days. */
-export function idsUntouchedFor(
+/** Ids of the items whose date, as `dateOf` reads it, is at least `days` days old. */
+export function idsOlderThan(
   items: readonly CleanupItem[],
   days: number,
   now: number,
+  dateOf: (item: CleanupItem) => number | null,
 ): string[] {
   return items
-    .filter((item) => item.lastModifiedMs !== null && now - item.lastModifiedMs >= days * DAY_MS)
+    .filter((item) => {
+      const date = dateOf(item);
+      return date !== null && now - date >= days * DAY_MS;
+    })
+    .map((item) => item.id);
+}
+
+export function idsWithHint(items: readonly CleanupItem[], hints: readonly ItemHint[]): string[] {
+  return items
+    .filter((item) => item.hint !== null && hints.includes(item.hint))
     .map((item) => item.id);
 }
 
@@ -61,7 +77,7 @@ export function selectedItems(
   return items.filter((item) => selected.has(item.id));
 }
 
-export type SortKey = "name" | "modified" | "size";
+export type SortKey = "name" | "date" | "size";
 
 export interface SortOrder {
   key: SortKey;
@@ -72,13 +88,14 @@ export function sortItems(
   items: readonly CleanupItem[],
   order: SortOrder,
   titleOf: (item: CleanupItem) => string,
+  dateOf: (item: CleanupItem) => number | null,
 ): CleanupItem[] {
   const compare = (a: CleanupItem, b: CleanupItem): number => {
     switch (order.key) {
       case "name":
         return titleOf(a).localeCompare(titleOf(b), "ja") || a.path.localeCompare(b.path);
-      case "modified":
-        return (a.lastModifiedMs ?? 0) - (b.lastModifiedMs ?? 0);
+      case "date":
+        return (dateOf(a) ?? 0) - (dateOf(b) ?? 0);
       case "size":
         return a.sizeBytes - b.sizeBytes;
     }

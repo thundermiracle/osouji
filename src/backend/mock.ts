@@ -20,8 +20,10 @@ const GB = 1_000_000_000;
 
 const SCAN_DELAY_MS: Record<CategoryId, number> = {
   appCaches: 900,
+  devCaches: 1_200,
   logs: 400,
   projectArtifacts: 1_400,
+  downloads: 700,
 };
 
 const environment: EnvironmentInfo = {
@@ -31,63 +33,90 @@ const environment: EnvironmentInfo = {
   disk: { totalBytes: 245 * GB, availableBytes: 61 * GB },
 };
 
+interface Demo {
+  daysAgo: number;
+  hint?: ItemHint;
+  project?: string;
+  tool?: string;
+  /** For a single file; folders get a count that grows with their size. */
+  files?: number;
+}
+
 function cleanupItem(
   category: CategoryId,
   path: string,
   sizeBytes: number,
-  daysAgo: number,
-  hint: ItemHint | null,
-  project: string | null,
+  demo: Demo,
 ): CleanupItem {
+  const hint = demo.hint ?? null;
+  const date = Date.now() - demo.daysAgo * DAY_MS;
   return {
     id: path,
     category,
     path,
     name: path.slice(path.lastIndexOf("/") + 1),
-    project,
+    project: demo.project ?? null,
+    tool: demo.tool ?? null,
     sizeBytes: Math.round(sizeBytes),
-    fileCount: Math.max(1, Math.round(sizeBytes / 48_000)),
-    lastModifiedMs: Date.now() - daysAgo * DAY_MS,
-    defaultSelected: category !== "projectArtifacts" && hint === null,
+    fileCount: demo.files ?? Math.max(1, Math.round(sizeBytes / 48_000)),
+    lastModifiedMs: date,
+    addedMs: category === "downloads" ? date : null,
+    defaultSelected: category !== "projectArtifacts" && category !== "downloads" && hint === null,
     hint,
   };
 }
 
-const cache = (name: string, size: number, daysAgo: number, hint: ItemHint | null = null) =>
-  cleanupItem("appCaches", `${HOME}/Library/Caches/${name}`, size, daysAgo, hint, null);
+const cache = (name: string, size: number, daysAgo: number, hint?: ItemHint) =>
+  cleanupItem("appCaches", `${HOME}/Library/Caches/${name}`, size, { daysAgo, hint });
 
-const log = (name: string, size: number, daysAgo: number) =>
-  cleanupItem("logs", `${HOME}/Library/Logs/${name}`, size, daysAgo, null, null);
-
-const artifact = (
-  project: string,
-  name: string,
+const devCache = (
+  relative: string,
+  tool: string | undefined,
   size: number,
   daysAgo: number,
-  hint: ItemHint | null = null,
-) =>
-  cleanupItem(
-    "projectArtifacts",
-    `${HOME}/Code/${project}/${name}`,
-    size,
+  hint?: ItemHint,
+) => cleanupItem("devCaches", `${HOME}/${relative}`, size, { daysAgo, hint, tool });
+
+const log = (name: string, size: number, daysAgo: number) =>
+  cleanupItem("logs", `${HOME}/Library/Logs/${name}`, size, { daysAgo });
+
+const artifact = (project: string, name: string, size: number, daysAgo: number, hint?: ItemHint) =>
+  cleanupItem("projectArtifacts", `${HOME}/Code/${project}/${name}`, size, {
     daysAgo,
     hint,
-    `${HOME}/Code/${project}`,
-  );
+    project: `${HOME}/Code/${project}`,
+  });
+
+const download = (name: string, size: number, daysAgo: number, hint?: ItemHint) =>
+  cleanupItem("downloads", `${HOME}/Downloads/${name}`, size, {
+    daysAgo,
+    hint,
+    files: name.includes(".") ? 1 : undefined,
+  });
 
 const items: Record<CategoryId, CleanupItem[]> = {
   appCaches: [
-    cache("Homebrew", 3.2 * GB, 12),
     cache("com.spotify.client", 1.4 * GB, 0),
+    cache("com.anthropic.claudefordesktop.ShipIt", 1.2 * GB, 5),
     cache("Google", 980 * MB, 0),
-    cache("ms-playwright", 820 * MB, 40, "keepsState"),
-    cache("pnpm", 640 * MB, 3),
     cache("com.microsoft.VSCode.ShipIt", 310 * MB, 25),
     cache("com.apple.Safari", 210 * MB, 1, "appleService"),
     cache("com.tinyspeck.slackmacgap", 180 * MB, 0),
-    cache("pip", 120 * MB, 90),
-    cache("typescript", 95 * MB, 6),
+    cache("Firefox", 160 * MB, 1),
     cache("CloudKit", 64 * MB, 2, "appleService"),
+  ],
+  devCaches: [
+    devCache(".cache/huggingface", "Hugging Face", 4.8 * GB, 70, "largeDownloads"),
+    devCache("Library/Caches/Homebrew", "Homebrew", 3.2 * GB, 12),
+    devCache("Library/pnpm/store", "pnpm（ストア）", 2.0 * GB, 1),
+    devCache(".cache/some-tool", undefined, 1.6 * GB, 3, "unknownTool"),
+    devCache("Library/Caches/ms-playwright", "Playwright", 820 * MB, 40, "keepsState"),
+    devCache(".cargo/registry", "Cargo（レジストリ）", 790 * MB, 4),
+    devCache("go/pkg/mod", "Go（モジュール）", 640 * MB, 50, "readOnlyFiles"),
+    devCache(".cache/puppeteer", "Puppeteer", 560 * MB, 30),
+    devCache(".npm/_cacache", "npm", 420 * MB, 6),
+    devCache(".m2/repository", "Maven", 300 * MB, 200, "mayHoldLocalWork"),
+    devCache(".cache/uv", "uv", 180 * MB, 2),
   ],
   logs: [
     log("DiagnosticReports", 48 * MB, 3),
@@ -104,12 +133,30 @@ const items: Record<CategoryId, CleanupItem[]> = {
     artifact("ios-app", "Pods", 410 * MB, 240),
     artifact("blog", ".next", 210 * MB, 400),
   ],
+  downloads: [
+    download("Xcode_26.xip", 3.1 * GB, 200, "installer"),
+    download("photos-export.zip", 1.4 * GB, 15),
+    download("Docker.dmg", 620 * MB, 120, "installer"),
+    download("video.mp4.crdownload", 300 * MB, 9, "partialDownload"),
+    download("スクリーンショット", 45 * MB, 3),
+    download("確定申告2025.pdf", 2 * MB, 280),
+  ],
 };
 
 const ROOTS: Record<CategoryId, string[]> = {
   appCaches: [`${HOME}/Library/Caches`],
+  devCaches: [
+    `${HOME}/.npm`,
+    `${HOME}/Library/pnpm`,
+    `${HOME}/.cargo`,
+    `${HOME}/.m2`,
+    `${HOME}/go/pkg`,
+    `${HOME}/Library/Caches`,
+    `${HOME}/.cache`,
+  ],
   logs: [`${HOME}/Library/Logs`],
   projectArtifacts: [`${HOME}/Code`],
+  downloads: [`${HOME}/Downloads`],
 };
 
 function scan(category: CategoryId): CategoryScan {
@@ -159,6 +206,7 @@ export function installBrowserMock() {
         await sleep(600);
         return clean(args.ids as string[], args.mode as DeleteMode);
       case "reveal_item":
+      case "open_files_and_folders_settings":
         return null;
       default:
         throw new Error(`no mock for ${command}`);

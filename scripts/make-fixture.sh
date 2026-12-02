@@ -22,9 +22,19 @@ blob Library/Caches/osouji-fixture-cache-a/Cache/data_2 256
 blob Library/Caches/osouji-fixture-cache-b/downloads/example.tar.gz 1024
 blob Library/Logs/osouji-fixture-log-a/app.log 64
 blob Library/Logs/osouji-fixture-log-b/crash.ips 32
-# Listed but left unchecked: an Apple-style name, and a cache that keeps state.
+# Listed but left unchecked: an Apple-style name.
 blob Library/Caches/com.apple.osouji-fixture/cache.db 128
+# Dev tools' caches: npm's and uv's start checked; Playwright's (it keeps browser profiles) and
+# an unknown tool's don't. The tool itself under .cargo/bin must never be listed.
+blob .npm/_cacache/content-v2/sha512/ab/cd 384
+blob .cache/uv/archive-v0/wheel.whl 256
+blob .cache/osouji-fixture-tool/state.db 64
 blob Library/Caches/ms-playwright/chromium/chrome 256
+blob .cargo/bin/cargo 128
+# Downloads: nothing starts checked; the installer and the unfinished download get a tag.
+blob Downloads/osouji-fixture-installer.dmg 512
+blob Downloads/osouji-fixture-video.mp4.crdownload 128
+blob Downloads/osouji-fixture-report.pdf 64
 blob Code/web/package.json 1
 blob Code/web/node_modules/react/index.js 768
 blob Code/tool/Cargo.toml 1

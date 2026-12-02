@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { CleanupItem } from "../src/backend/contracts";
-import { itemTitle } from "../src/features/categories";
+import { dateColumn, itemTitle } from "../src/features/categories";
 import { DAY_MS } from "../src/features/format";
 import {
   defaultIds,
   emptySelection,
-  idsUntouchedFor,
+  idsOlderThan,
+  idsWithHint,
   selectedItems,
   sortItems,
   toggled,
@@ -21,9 +22,11 @@ function item(path: string, overrides: Partial<CleanupItem> = {}): CleanupItem {
     path,
     name: path.slice(path.lastIndexOf("/") + 1),
     project: null,
+    tool: null,
     sizeBytes: 1_000,
     fileCount: 1,
     lastModifiedMs: null,
+    addedMs: null,
     defaultSelected: true,
     hint: null,
     ...overrides,
@@ -47,12 +50,12 @@ describe("selection", () => {
   it("drops removed ids from every category", () => {
     const selection = withCategory(
       withCategory(emptySelection(), "appCaches", ["/a", "/b"]),
-      "logs",
-      ["/l"],
+      "downloads",
+      ["/d"],
     );
-    const next = withoutIds(selection, new Set(["/a", "/l"]));
+    const next = withoutIds(selection, new Set(["/a", "/d"]));
     expect([...next.appCaches]).toEqual(["/b"]);
-    expect([...next.logs]).toEqual([]);
+    expect([...next.downloads]).toEqual([]);
   });
 
   it("sums only what is selected", () => {
@@ -63,16 +66,43 @@ describe("selection", () => {
   });
 });
 
-describe("idsUntouchedFor", () => {
-  it("picks items unchanged for at least the given days", () => {
-    const now = Date.UTC(2026, 11, 2);
+describe("idsOlderThan", () => {
+  const now = Date.UTC(2026, 11, 2);
+
+  it("picks items whose date is at least the given days old", () => {
     const items = [
       item("/old", { lastModifiedMs: now - 45 * DAY_MS }),
       item("/edge", { lastModifiedMs: now - 30 * DAY_MS }),
       item("/fresh", { lastModifiedMs: now - 2 * DAY_MS }),
       item("/unknown", { lastModifiedMs: null }),
     ];
-    expect(idsUntouchedFor(items, 30, now)).toEqual(["/old", "/edge"]);
+    expect(idsOlderThan(items, 30, now, dateColumn("projectArtifacts").of)).toEqual([
+      "/old",
+      "/edge",
+    ]);
+  });
+
+  it("goes by the date added for downloads, not the modification time", () => {
+    const unzippedYesterday = item("/Downloads/old-project", {
+      category: "downloads",
+      lastModifiedMs: now - 900 * DAY_MS,
+      addedMs: now - DAY_MS,
+    });
+    expect(idsOlderThan([unzippedYesterday], 90, now, dateColumn("downloads").of)).toEqual([]);
+  });
+});
+
+describe("idsWithHint", () => {
+  it("picks items with any of the hints", () => {
+    const items = [
+      item("/Docker.dmg", { hint: "installer" }),
+      item("/video.crdownload", { hint: "partialDownload" }),
+      item("/report.pdf"),
+    ];
+    expect(idsWithHint(items, ["installer", "partialDownload"])).toEqual([
+      "/Docker.dmg",
+      "/video.crdownload",
+    ]);
   });
 });
 
@@ -83,9 +113,10 @@ describe("sortItems", () => {
     item("/c", { sizeBytes: 20, lastModifiedMs: 2 }),
   ];
   const ids = (sorted: CleanupItem[]) => sorted.map((entry) => entry.id);
+  const modified = dateColumn("appCaches").of;
 
   it("sorts by size, largest first", () => {
-    expect(ids(sortItems(items, { key: "size", descending: true }, itemTitle))).toEqual([
+    expect(ids(sortItems(items, { key: "size", descending: true }, itemTitle, modified))).toEqual([
       "/a",
       "/c",
       "/b",
@@ -93,12 +124,12 @@ describe("sortItems", () => {
   });
 
   it("sorts by name and by date", () => {
-    expect(ids(sortItems(items, { key: "name", descending: false }, itemTitle))).toEqual([
+    expect(ids(sortItems(items, { key: "name", descending: false }, itemTitle, modified))).toEqual([
       "/a",
       "/b",
       "/c",
     ]);
-    expect(ids(sortItems(items, { key: "modified", descending: true }, itemTitle))).toEqual([
+    expect(ids(sortItems(items, { key: "date", descending: true }, itemTitle, modified))).toEqual([
       "/b",
       "/c",
       "/a",
@@ -106,7 +137,7 @@ describe("sortItems", () => {
   });
 
   it("does not change the input", () => {
-    sortItems(items, { key: "size", descending: false }, itemTitle);
+    sortItems(items, { key: "size", descending: false }, itemTitle, modified);
     expect(ids(items)).toEqual(["/b", "/a", "/c"]);
   });
 });
@@ -118,6 +149,13 @@ describe("itemTitle", () => {
       project: "/Users/me/Code/web",
     });
     expect(itemTitle(artifact)).toBe("web");
-    expect(itemTitle(item("/Users/me/Library/Caches/Homebrew"))).toBe("Homebrew");
+    expect(itemTitle(item("/Users/me/Library/Caches/com.google.Chrome"))).toBe("com.google.Chrome");
+  });
+
+  it("names dev caches after their tool, or their folder when the tool is unknown", () => {
+    expect(itemTitle(item("/Users/me/.npm/_cacache", { category: "devCaches", tool: "npm" }))).toBe(
+      "npm",
+    );
+    expect(itemTitle(item("/Users/me/.cache/mystery", { category: "devCaches" }))).toBe("mystery");
   });
 });

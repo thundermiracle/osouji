@@ -44,6 +44,12 @@ export default function App() {
     backend.revealItem(id).catch((error: unknown) => console.error("reveal_item failed", error));
   };
 
+  const openSettings = () => {
+    backend
+      .openFilesAndFoldersSettings()
+      .catch((error: unknown) => console.error("open_files_and_folders_settings failed", error));
+  };
+
   return (
     <div className="flex h-screen overflow-hidden bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100">
       <Sidebar
@@ -76,6 +82,7 @@ export default function App() {
             onSelect={(ids) => cleanup.select(view, ids)}
             onRescan={() => void cleanup.scanCategory(view)}
             onReveal={reveal}
+            onOpenSettings={openSettings}
           />
         )}
         {cleanup.outcome && (

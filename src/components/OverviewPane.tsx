@@ -123,7 +123,9 @@ function CategoryCard({
   const chosen = selectedItems(items, selected);
 
   let detail: string;
-  if (state.status === "scanning" && !state.scan) {
+  if (state.status === "idle") {
+    detail = "まだスキャンしていません。開くとスキャンできます";
+  } else if (state.status === "scanning" && !state.scan) {
     detail = "スキャン中…";
   } else if (state.status === "failed") {
     detail = `スキャンに失敗しました: ${state.error ?? ""}`;

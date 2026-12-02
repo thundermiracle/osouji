@@ -45,21 +45,7 @@ impl ItemRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn item(category: CategoryId, path: &str) -> CleanupItem {
-        CleanupItem {
-            id: path.into(),
-            category,
-            path: path.into(),
-            name: "x".into(),
-            project: None,
-            size_bytes: 10,
-            file_count: 1,
-            last_modified_ms: None,
-            default_selected: true,
-            hint: None,
-        }
-    }
+    use crate::test_support::unscanned_item as item;
 
     #[test]
     fn a_new_scan_replaces_only_its_own_category() {
