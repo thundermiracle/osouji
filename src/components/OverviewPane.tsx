@@ -157,7 +157,9 @@ function CategoryCard({
     detail = issueMessage(id, state.scan.issue);
   } else {
     const roots = (state.scan?.roots ?? []).map((root) => shortenHome(root, home)).join("、");
-    detail = `${roots} · ${formatCount(items.length)} 項目`;
+    const count = `${formatCount(items.length)} 項目`;
+    // Docker has no folders to name.
+    detail = roots ? `${roots} · ${count}` : count;
   }
 
   return (
