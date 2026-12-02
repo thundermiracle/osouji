@@ -1,0 +1,196 @@
+import clsx from "clsx";
+import { ArrowDown, ArrowUp, FolderOpen } from "lucide-react";
+import { useId, useMemo, useState } from "react";
+import type { CleanupItem } from "../backend/contracts";
+import { HINT_INFO, itemTitle } from "../features/categories";
+import { formatAge, formatBytes, formatCount, shortenHome } from "../features/format";
+import { type SortKey, type SortOrder, sortItems } from "../features/selection";
+import { Checkbox } from "./ui/Checkbox";
+
+interface ItemTableProps {
+  items: readonly CleanupItem[];
+  selected: ReadonlySet<string>;
+  home: string;
+  now: number;
+  busy: boolean;
+  onToggle: (id: string) => void;
+  onSelect: (ids: Iterable<string>) => void;
+  onReveal: (id: string) => void;
+}
+
+export function ItemTable({
+  items,
+  selected,
+  home,
+  now,
+  busy,
+  onToggle,
+  onSelect,
+  onReveal,
+}: ItemTableProps) {
+  const [order, setOrder] = useState<SortOrder>({ key: "size", descending: true });
+  const sorted = useMemo(() => sortItems(items, order, itemTitle), [items, order]);
+  const checkedCount = items.filter((item) => selected.has(item.id)).length;
+  const allChecked = checkedCount === items.length;
+
+  const sortBy = (key: SortKey) =>
+    setOrder((previous) =>
+      previous.key === key
+        ? { key, descending: !previous.descending }
+        : { key, descending: key !== "name" },
+    );
+
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <table className="w-full table-fixed border-collapse text-[13px]">
+        <colgroup>
+          <col className="w-14" />
+          <col />
+          <col className="w-28" />
+          <col className="w-32" />
+        </colgroup>
+        <thead className="sticky top-0 z-10 bg-white/90 backdrop-blur dark:bg-zinc-900/90">
+          <tr className="border-b border-zinc-200 text-[11px] text-zinc-500 dark:border-zinc-800">
+            <th className="py-2 pl-8 text-left font-normal">
+              <Checkbox
+                checked={allChecked}
+                indeterminate={checkedCount > 0 && !allChecked}
+                disabled={busy}
+                onChange={() => onSelect(allChecked ? [] : items.map((item) => item.id))}
+                aria-label="すべて選択"
+              />
+            </th>
+            <th className="text-left font-normal">
+              <SortHeader label="名前" sortKey="name" order={order} onSort={sortBy} />
+            </th>
+            <th className="text-left font-normal">
+              <SortHeader label="最終更新" sortKey="modified" order={order} onSort={sortBy} />
+            </th>
+            <th className="pr-8 text-right font-normal">
+              <SortHeader label="サイズ" sortKey="size" order={order} onSort={sortBy} />
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((item) => (
+            <ItemRow
+              key={item.id}
+              item={item}
+              checked={selected.has(item.id)}
+              home={home}
+              now={now}
+              busy={busy}
+              onToggle={onToggle}
+              onReveal={onReveal}
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SortHeader({
+  label,
+  sortKey,
+  order,
+  onSort,
+}: {
+  label: string;
+  sortKey: SortKey;
+  order: SortOrder;
+  onSort: (key: SortKey) => void;
+}) {
+  const active = order.key === sortKey;
+  const Arrow = order.descending ? ArrowDown : ArrowUp;
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(sortKey)}
+      className={clsx(
+        "inline-flex items-center gap-1 rounded px-1 py-0.5 hover:bg-zinc-100 dark:hover:bg-zinc-800",
+        active && "font-medium text-zinc-800 dark:text-zinc-200",
+      )}
+    >
+      {label}
+      {active && <Arrow className="size-3" aria-hidden />}
+    </button>
+  );
+}
+
+function ItemRow({
+  item,
+  checked,
+  home,
+  now,
+  busy,
+  onToggle,
+  onReveal,
+}: {
+  item: CleanupItem;
+  checked: boolean;
+  home: string;
+  now: number;
+  busy: boolean;
+  onToggle: (id: string) => void;
+  onReveal: (id: string) => void;
+}) {
+  const checkboxId = useId();
+  const hint = item.hint ? HINT_INFO[item.hint] : null;
+
+  return (
+    <tr
+      className={clsx(
+        "group border-b border-zinc-100 dark:border-zinc-800/70",
+        checked
+          ? "bg-teal-50/70 dark:bg-teal-950/25"
+          : "hover:bg-zinc-50 dark:hover:bg-zinc-800/40",
+      )}
+    >
+      <td className="py-2 pl-8 align-middle">
+        <Checkbox
+          id={checkboxId}
+          checked={checked}
+          disabled={busy}
+          onChange={() => onToggle(item.id)}
+        />
+      </td>
+      <td className="py-2 pr-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <label htmlFor={checkboxId} className="min-w-0 flex-1">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate font-medium">{itemTitle(item)}</span>
+              {item.category === "projectArtifacts" && (
+                <span className="shrink-0 rounded bg-zinc-100 px-1.5 py-px font-mono text-[11px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                  {item.name}
+                </span>
+              )}
+              {hint && (
+                <span
+                  title={hint.explanation}
+                  className="shrink-0 rounded-full border border-amber-300 px-1.5 text-[10px] leading-4 text-amber-700 dark:border-amber-700 dark:text-amber-300"
+                >
+                  {hint.label}
+                </span>
+              )}
+            </span>
+            <span className="block truncate text-[11px] text-zinc-500" title={item.path}>
+              {shortenHome(item.path, home)} · {formatCount(item.fileCount)} ファイル
+            </span>
+          </label>
+          <button
+            type="button"
+            title="Finder で表示"
+            aria-label={`${itemTitle(item)} を Finder で表示`}
+            onClick={() => onReveal(item.id)}
+            className="shrink-0 rounded p-1 text-zinc-400 opacity-0 group-hover:opacity-100 hover:bg-zinc-200/70 hover:text-zinc-700 focus-visible:opacity-100 dark:hover:bg-zinc-700 dark:hover:text-zinc-200"
+          >
+            <FolderOpen className="size-3.5" aria-hidden />
+          </button>
+        </div>
+      </td>
+      <td className="text-[12px] text-zinc-500">{formatAge(item.lastModifiedMs, now)}</td>
+      <td className="pr-8 text-right tabular-nums">{formatBytes(item.sizeBytes)}</td>
+    </tr>
+  );
+}

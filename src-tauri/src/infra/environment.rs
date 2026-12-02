@@ -1,0 +1,97 @@
+use std::env;
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::application::ScanRoots;
+
+/// Folders in the home folder that usually hold code projects.
+const PROJECT_FOLDER_NAMES: &[&str] = &[
+    "Code",
+    "Developer",
+    "dev",
+    "git",
+    "GitHub",
+    "Projects",
+    "repos",
+    "src",
+    "workspace",
+];
+
+pub struct Environment {
+    pub roots: ScanRoots,
+    /// Whether a stand-in home or project folder was set for testing.
+    pub fixture_mode: bool,
+}
+
+/// Where to scan. `OSOUJI_HOME` replaces the home folder and `OSOUJI_PROJECT_ROOTS`
+/// (colon-separated) the project folders, so the app can be tried on a throwaway folder.
+pub fn resolve(own_identifier: &str) -> Environment {
+    let home_override = non_empty_var("OSOUJI_HOME");
+    let roots_override = non_empty_var("OSOUJI_PROJECT_ROOTS");
+    let fixture_mode = home_override.is_some() || roots_override.is_some();
+    let home = home_override
+        .map(PathBuf::from)
+        .or_else(env::home_dir)
+        .unwrap_or_else(|| PathBuf::from("/var/empty"));
+    let project_roots = match roots_override {
+        Some(value) => env::split_paths(&value)
+            .filter(|path| path.is_absolute())
+            .collect(),
+        None => default_project_roots(&home),
+    };
+    Environment {
+        roots: ScanRoots {
+            home,
+            project_roots,
+            own_identifier: own_identifier.to_owned(),
+        },
+        fixture_mode,
+    }
+}
+
+fn non_empty_var(name: &str) -> Option<OsString> {
+    env::var_os(name).filter(|value| !value.is_empty())
+}
+
+/// The usual project folders that exist under `home`, once each even when two names lead to
+/// the same folder (the disk ignores case, or one is a link to another).
+fn default_project_roots(home: &Path) -> Vec<PathBuf> {
+    let mut seen = Vec::new();
+    let mut roots = Vec::new();
+    for name in PROJECT_FOLDER_NAMES {
+        let path = home.join(name);
+        let Ok(real) = fs::canonicalize(&path) else {
+            continue;
+        };
+        if real.is_dir() && !seen.contains(&real) {
+            seen.push(real);
+            roots.push(path);
+        }
+    }
+    roots
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+    use crate::test_support::Fixture;
+
+    #[test]
+    fn finds_existing_project_folders_once() {
+        let fixture = Fixture::new();
+        fixture.dir("Code");
+        fixture.dir("repos");
+        symlink(fixture.path("Code"), fixture.path("Projects")).expect("symlink");
+
+        let roots = default_project_roots(&fixture.path(""));
+
+        let names: Vec<String> = roots
+            .iter()
+            .map(|path| fixture.relative(path.to_str().expect("utf-8")))
+            .collect();
+        assert_eq!(names, ["Code", "repos"]);
+    }
+}

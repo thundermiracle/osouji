@@ -1,0 +1,19 @@
+# Logs
+logs
+*.log
+pnpm-debug.log*
+
+node_modules
+dist
+*.local
+
+# Tauri
+src-tauri/target
+src-tauri/gen
+src-tauri/generated-icons
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store

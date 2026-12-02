@@ -1,0 +1,48 @@
+{
+  "name": "osouji",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.30.3",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "generate:tauri-icons": "tauri icon src-tauri/icons/icon.svg -o src-tauri/generated-icons",
+    "typecheck": "tsc --noEmit",
+    "fmt:rust": "cargo fmt --manifest-path src-tauri/Cargo.toml -- --check",
+    "test:rust": "pnpm run generate:tauri-icons && cargo test --manifest-path src-tauri/Cargo.toml",
+    "lint:ts": "pnpm run typecheck && biome check .",
+    "lint:rust": "pnpm run generate:tauri-icons && cargo clippy --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings",
+    "lint": "pnpm run lint:ts && pnpm run lint:rust",
+    "test": "vitest run",
+    "ci:web": "pnpm run lint:ts && pnpm test && pnpm run build",
+    "ci:rust": "pnpm run fmt:rust && pnpm run lint:rust && pnpm run test:rust",
+    "ci": "pnpm run ci:web && pnpm run ci:rust",
+    "dev": "vite",
+    "build": "pnpm run typecheck && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.85.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

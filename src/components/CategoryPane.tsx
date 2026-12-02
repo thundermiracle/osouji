@@ -1,0 +1,151 @@
+import { RefreshCw, Sparkles, TriangleExclamationPoint } from "lucide-react";
+import type { ReactNode } from "react";
+import type { CategoryId } from "../backend/contracts";
+import { CATEGORY_INFO, issueMessage } from "../features/categories";
+import { formatBytes, formatCount, shortenHome } from "../features/format";
+import { defaultIds, idsUntouchedFor, totalBytes } from "../features/selection";
+import type { CategoryState } from "../features/useCleanup";
+import { ItemTable } from "./ItemTable";
+import { Button } from "./ui/Button";
+import { IconTile } from "./ui/IconTile";
+import { Spinner } from "./ui/Spinner";
+
+/** Project folders untouched this long are the ones the quick-select button picks. */
+const STALE_PROJECT_DAYS = 30;
+
+interface CategoryPaneProps {
+  category: CategoryId;
+  state: CategoryState;
+  selected: ReadonlySet<string>;
+  home: string;
+  busy: boolean;
+  onToggle: (id: string) => void;
+  onSelect: (ids: Iterable<string>) => void;
+  onRescan: () => void;
+  onReveal: (id: string) => void;
+}
+
+export function CategoryPane({
+  category,
+  state,
+  selected,
+  home,
+  busy,
+  onToggle,
+  onSelect,
+  onRescan,
+  onReveal,
+}: CategoryPaneProps) {
+  const info = CATEGORY_INFO[category];
+  const items = state.scan?.items ?? [];
+  const scanning = state.status === "scanning";
+  const now = Date.now();
+  const roots = (state.scan?.roots ?? []).map((root) => shortenHome(root, home));
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header
+        data-tauri-drag-region
+        className="shrink-0 border-b border-zinc-200 px-8 pt-12 pb-4 dark:border-zinc-800"
+      >
+        <div className="flex items-center gap-3">
+          <IconTile icon={info.icon} tint={info.tint} size="lg" />
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[20px] leading-tight font-semibold">{info.title}</h1>
+            <p className="truncate text-[12px] text-zinc-500">
+              {roots.length > 0 ? `${roots.join("、")} を検索` : " "}
+            </p>
+          </div>
+          <div className="shrink-0 text-right">
+            <div className="text-[22px] leading-tight font-semibold tabular-nums">
+              {state.scan ? formatBytes(totalBytes(items)) : "—"}
+            </div>
+            <div className="text-[11px] text-zinc-500 tabular-nums">
+              {formatCount(items.length)} 項目
+            </div>
+          </div>
+        </div>
+        <p className="mt-3 max-w-3xl text-[12.5px] leading-relaxed text-zinc-600 dark:text-zinc-400">
+          {info.description}
+        </p>
+        <div className="mt-3.5 flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            onClick={() => onSelect(items.map((item) => item.id))}
+            disabled={busy || items.length === 0}
+          >
+            すべて選択
+          </Button>
+          <Button size="sm" onClick={() => onSelect([])} disabled={busy || selected.size === 0}>
+            選択解除
+          </Button>
+          {category === "projectArtifacts" ? (
+            <Button
+              size="sm"
+              onClick={() => onSelect(idsUntouchedFor(items, STALE_PROJECT_DAYS, now))}
+              disabled={busy || items.length === 0}
+            >
+              {STALE_PROJECT_DAYS}日以上触っていないものを選択
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              onClick={() => onSelect(defaultIds(items))}
+              disabled={busy || items.length === 0}
+            >
+              おすすめに戻す
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={onRescan}
+            disabled={busy || scanning}
+            className="ml-auto"
+          >
+            <RefreshCw className="size-3.5" aria-hidden />
+            再スキャン
+          </Button>
+        </div>
+      </header>
+      {state.status === "failed" ? (
+        <EmptyState
+          icon={<TriangleExclamationPoint className="size-6 text-amber-500" aria-hidden />}
+          title="スキャンに失敗しました"
+          detail={state.error ?? ""}
+        />
+      ) : scanning && !state.scan ? (
+        <EmptyState icon={<Spinner className="size-6" />} title="スキャン中…" />
+      ) : items.length === 0 ? (
+        <EmptyState
+          icon={<Sparkles className="size-6 text-teal-500" aria-hidden />}
+          title={
+            state.scan?.issue ? "スキャンできませんでした" : "消せるものは見つかりませんでした"
+          }
+          detail={state.scan?.issue ? issueMessage(category, state.scan.issue) : undefined}
+        />
+      ) : (
+        <ItemTable
+          items={items}
+          selected={selected}
+          home={home}
+          now={now}
+          busy={busy}
+          onToggle={onToggle}
+          onSelect={onSelect}
+          onReveal={onReveal}
+        />
+      )}
+    </div>
+  );
+}
+
+function EmptyState({ icon, title, detail }: { icon: ReactNode; title: string; detail?: string }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-2 px-8 pb-10 text-center text-zinc-500">
+      {icon}
+      <p className="text-[14px] font-medium text-zinc-700 dark:text-zinc-300">{title}</p>
+      {detail && <p className="max-w-md text-[12px] leading-relaxed">{detail}</p>}
+    </div>
+  );
+}

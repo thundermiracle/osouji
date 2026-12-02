@@ -1,0 +1,102 @@
+import { useMemo, useState } from "react";
+import { backend } from "./backend/client";
+import type { CleanupItem, DeleteMode } from "./backend/contracts";
+import { ActionBar } from "./components/ActionBar";
+import { CategoryPane } from "./components/CategoryPane";
+import { ConfirmDialog } from "./components/ConfirmDialog";
+import { OverviewPane } from "./components/OverviewPane";
+import { ResultToast } from "./components/ResultToast";
+import { Sidebar } from "./components/Sidebar";
+import { CATEGORY_IDS } from "./features/categories";
+import { selectedItems } from "./features/selection";
+import { useCleanup } from "./features/useCleanup";
+import { useHashView } from "./features/useHashView";
+
+interface PendingClean {
+  mode: DeleteMode;
+  items: CleanupItem[];
+}
+
+export default function App() {
+  const cleanup = useCleanup();
+  const [view, setView] = useHashView();
+  const [pending, setPending] = useState<PendingClean | null>(null);
+  const home = cleanup.environment?.home ?? "";
+  const scanning = CATEGORY_IDS.some((id) => cleanup.categories[id].status === "scanning");
+
+  // The action bar acts on what's checked in the category on screen, or everywhere on the overview.
+  const chosen = useMemo(
+    () =>
+      (view === "overview" ? CATEGORY_IDS : [view]).flatMap((id) =>
+        selectedItems(cleanup.categories[id].scan?.items ?? [], cleanup.selection[id]),
+      ),
+    [view, cleanup.categories, cleanup.selection],
+  );
+
+  const confirm = () => {
+    if (pending) {
+      setPending(null);
+      void cleanup.clean(pending.items, pending.mode);
+    }
+  };
+
+  const reveal = (id: string) => {
+    backend.revealItem(id).catch((error: unknown) => console.error("reveal_item failed", error));
+  };
+
+  return (
+    <div className="flex h-screen overflow-hidden bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100">
+      <Sidebar
+        view={view}
+        categories={cleanup.categories}
+        environment={cleanup.environment}
+        scanning={scanning}
+        cleaning={cleanup.cleaning}
+        onNavigate={setView}
+        onRescan={cleanup.scanAll}
+      />
+      <main className="relative flex min-w-0 flex-1 flex-col">
+        {view === "overview" ? (
+          <OverviewPane
+            environment={cleanup.environment}
+            categories={cleanup.categories}
+            selection={cleanup.selection}
+            scanning={scanning}
+            onOpen={setView}
+          />
+        ) : (
+          <CategoryPane
+            key={view}
+            category={view}
+            state={cleanup.categories[view]}
+            selected={cleanup.selection[view]}
+            home={home}
+            busy={cleanup.cleaning}
+            onToggle={(id) => cleanup.toggle(view, id)}
+            onSelect={(ids) => cleanup.select(view, ids)}
+            onRescan={() => void cleanup.scanCategory(view)}
+            onReveal={reveal}
+          />
+        )}
+        {cleanup.outcome && (
+          <ResultToast outcome={cleanup.outcome} onDismiss={cleanup.dismissOutcome} />
+        )}
+        <ActionBar
+          scope={view === "overview" ? "all" : "category"}
+          items={chosen}
+          busy={cleanup.cleaning || scanning}
+          onRequest={(mode) => setPending({ mode, items: chosen })}
+        />
+      </main>
+      {pending && (
+        <ConfirmDialog
+          mode={pending.mode}
+          items={pending.items}
+          home={home}
+          onCancel={() => setPending(null)}
+          onConfirm={confirm}
+        />
+      )}
+    </div>
+  );
+}
