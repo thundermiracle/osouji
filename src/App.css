@@ -16,6 +16,12 @@ body,
   height: 100%;
 }
 
+/* A sideways swipe the page doesn't take shouldn't drag the whole window's content along. */
+html,
+body {
+  overscroll-behavior: none;
+}
+
 /* Behave like a native window: no page scroll, no text selection, arrow cursor. */
 body {
   margin: 0;
@@ -71,6 +77,37 @@ body {
 
 :root[data-page-transition="lateral"]::view-transition-new(page) {
   animation: var(--page-fade) page-fade-in;
+}
+
+/*
+ * Two-finger swipes (features/useSwipeNavigation.ts). While one is under way the page area holds
+ * the page on screen ("current") and the one the swipe leads to ("target"), and its
+ * --swipe-progress goes from 0 to 1 with the fingers. Back slides the page off to the right
+ * over the one before it, forward slides the next one in from the right: the transitions
+ * above, following the fingers.
+ */
+[data-swipe="back"] > [data-layer="current"],
+[data-swipe="forward"] > [data-layer="target"] {
+  z-index: 1;
+  box-shadow: -12px 0 32px rgb(0 0 0 / 0.12);
+}
+
+[data-swipe="back"] > [data-layer="current"] {
+  transform: translateX(calc(var(--swipe-progress, 0) * 100%));
+}
+
+[data-swipe="back"] > [data-layer="target"] {
+  transform: translateX(calc((1 - var(--swipe-progress, 0)) * -25%));
+  opacity: calc(0.6 + 0.4 * var(--swipe-progress, 0));
+}
+
+[data-swipe="forward"] > [data-layer="current"] {
+  transform: translateX(calc(var(--swipe-progress, 0) * -25%));
+  opacity: calc(1 - 0.4 * var(--swipe-progress, 0));
+}
+
+[data-swipe="forward"] > [data-layer="target"] {
+  transform: translateX(calc((1 - var(--swipe-progress, 0)) * 100%));
 }
 
 @keyframes page-enter-from-right {

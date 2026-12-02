@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { backend } from "./backend/client";
 import type { CleanupItem, DeleteMode } from "./backend/contracts";
 import { ActionBar } from "./components/ActionBar";
@@ -11,8 +11,9 @@ import { CATEGORY_IDS } from "./features/categories";
 import { selectedItems } from "./features/selection";
 import { isBack, isToggleSidebar } from "./features/shortcuts";
 import { useCleanup } from "./features/useCleanup";
-import { useHashView } from "./features/useHashView";
+import { useHashView, type View } from "./features/useHashView";
 import { useSidebarCollapsed } from "./features/useSidebarCollapsed";
+import { useSwipeNavigation } from "./features/useSwipeNavigation";
 
 interface PendingClean {
   mode: DeleteMode;
@@ -24,6 +25,8 @@ export default function App() {
   const [view, setView, backToOverview] = useHashView();
   const [pending, setPending] = useState<PendingClean | null>(null);
   const [sidebarCollapsed, toggleSidebar] = useSidebarCollapsed();
+  const pageArea = useRef<HTMLDivElement>(null);
+  const swipe = useSwipeNavigation(pageArea, view, pending === null);
   const home = cleanup.environment?.home ?? "";
   const scanning = CATEGORY_IDS.some((id) => cleanup.categories[id].status === "scanning");
 
@@ -71,6 +74,31 @@ export default function App() {
       .catch((error: unknown) => console.error("open_files_and_folders_settings failed", error));
   };
 
+  const renderPage = (page: View) =>
+    page === "overview" ? (
+      <OverviewPane
+        environment={cleanup.environment}
+        categories={cleanup.categories}
+        selection={cleanup.selection}
+        scanning={scanning}
+        onOpen={setView}
+      />
+    ) : (
+      <CategoryPane
+        category={page}
+        state={cleanup.categories[page]}
+        selected={cleanup.selection[page]}
+        home={home}
+        busy={cleanup.cleaning}
+        onToggle={(id) => cleanup.toggle(page, id)}
+        onSelect={(ids) => cleanup.select(page, ids)}
+        onRescan={() => void cleanup.scanCategory(page)}
+        onReveal={reveal}
+        onOpenSettings={openSettings}
+        onBack={backToOverview}
+      />
+    );
+
   return (
     <div className="flex h-screen overflow-hidden bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100">
       <Sidebar
@@ -85,33 +113,24 @@ export default function App() {
         onToggleCollapsed={toggleSidebar}
       />
       <main className="relative flex min-w-0 flex-1 flex-col">
-        {/* The part that slides when a page opens or closes (see App.css). It needs its own
-            background, or the page underneath shows through the one sliding over it. */}
-        <div className="flex min-h-0 flex-1 flex-col bg-white [view-transition-name:page] dark:bg-zinc-900">
-          {view === "overview" ? (
-            <OverviewPane
-              environment={cleanup.environment}
-              categories={cleanup.categories}
-              selection={cleanup.selection}
-              scanning={scanning}
-              onOpen={setView}
-            />
-          ) : (
-            <CategoryPane
-              key={view}
-              category={view}
-              state={cleanup.categories[view]}
-              selected={cleanup.selection[view]}
-              home={home}
-              busy={cleanup.cleaning}
-              onToggle={(id) => cleanup.toggle(view, id)}
-              onSelect={(ids) => cleanup.select(view, ids)}
-              onRescan={() => void cleanup.scanCategory(view)}
-              onReveal={reveal}
-              onOpenSettings={openSettings}
-              onBack={backToOverview}
-            />
-          )}
+        {/* The part that slides when a page opens or closes, or follows a two-finger swipe
+            (see App.css). During a swipe it holds the page it leads to as well. Each page has
+            its own background, or the one underneath shows through the one sliding over it. */}
+        <div
+          ref={pageArea}
+          data-swipe={swipe?.direction}
+          className="relative min-h-0 flex-1 overflow-hidden [view-transition-name:page]"
+        >
+          {(swipe ? [view, swipe.target] : [view]).map((page) => (
+            <div
+              key={page}
+              data-layer={page === view ? "current" : "target"}
+              inert={page !== view}
+              className="absolute inset-0 flex flex-col bg-white dark:bg-zinc-900"
+            >
+              {renderPage(page)}
+            </div>
+          ))}
         </div>
         {cleanup.outcome && (
           <ResultToast outcome={cleanup.outcome} onDismiss={cleanup.dismissOutcome} />

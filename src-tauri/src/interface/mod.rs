@@ -1,3 +1,3 @@
 pub mod commands;
+pub mod scroll_phases;
 pub mod state;
-pub mod swipe_navigation;

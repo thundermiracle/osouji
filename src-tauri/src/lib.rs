@@ -18,7 +18,7 @@ pub fn run() {
         .manage(AppState::new(environment))
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
-                interface::swipe_navigation::enable(&window)?;
+                interface::scroll_phases::forward(&window);
             }
             Ok(())
         })
