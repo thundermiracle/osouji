@@ -1,4 +1,4 @@
-import { RefreshCw, Settings, Sparkles, TriangleExclamationPoint } from "lucide-react";
+import { ChevronLeft, RefreshCw, Settings, Sparkles, TriangleExclamationPoint } from "lucide-react";
 import type { ReactNode } from "react";
 import type { CategoryId, CleanupItem } from "../backend/contracts";
 import { CATEGORY_INFO, dateColumn, issueMessage } from "../features/categories";
@@ -58,6 +58,7 @@ interface CategoryPaneProps {
   onRescan: () => void;
   onReveal: (id: string) => void;
   onOpenSettings: () => void;
+  onBack: () => void;
 }
 
 export function CategoryPane({
@@ -71,6 +72,7 @@ export function CategoryPane({
   onRescan,
   onReveal,
   onOpenSettings,
+  onBack,
 }: CategoryPaneProps) {
   const info = CATEGORY_INFO[category];
   const date = dateColumn(category);
@@ -83,9 +85,23 @@ export function CategoryPane({
     <div className="flex min-h-0 flex-1 flex-col">
       <header
         data-tauri-drag-region
-        className="shrink-0 border-b border-zinc-200 px-8 pt-12 pb-4 dark:border-zinc-800"
+        className="shrink-0 border-b border-zinc-200 px-8 pt-3 pb-4 dark:border-zinc-800"
       >
-        <div className="flex items-center gap-3">
+        {/* The title bar's strip: dragging moves the window, the button goes back. */}
+        <div data-tauri-drag-region className="flex h-9 items-center">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={onBack}
+            title="概要に戻る（⌘[）"
+            aria-label="概要に戻る"
+            className="-ml-2.5"
+          >
+            <ChevronLeft className="size-4" aria-hidden />
+            概要
+          </Button>
+        </div>
+        <div className="mt-1 flex items-center gap-3">
           <IconTile icon={info.icon} tint={info.tint} size="lg" />
           <div className="min-w-0 flex-1">
             <h1 className="text-[20px] leading-tight font-semibold">{info.title}</h1>

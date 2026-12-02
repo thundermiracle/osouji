@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { backend } from "./backend/client";
 import type { CleanupItem, DeleteMode } from "./backend/contracts";
 import { ActionBar } from "./components/ActionBar";
@@ -9,8 +9,10 @@ import { ResultToast } from "./components/ResultToast";
 import { Sidebar } from "./components/Sidebar";
 import { CATEGORY_IDS } from "./features/categories";
 import { selectedItems } from "./features/selection";
+import { isBack, isToggleSidebar } from "./features/shortcuts";
 import { useCleanup } from "./features/useCleanup";
 import { useHashView } from "./features/useHashView";
+import { useSidebarCollapsed } from "./features/useSidebarCollapsed";
 
 interface PendingClean {
   mode: DeleteMode;
@@ -21,8 +23,27 @@ export default function App() {
   const cleanup = useCleanup();
   const [view, setView] = useHashView();
   const [pending, setPending] = useState<PendingClean | null>(null);
+  const [sidebarCollapsed, toggleSidebar] = useSidebarCollapsed();
   const home = cleanup.environment?.home ?? "";
   const scanning = CATEGORY_IDS.some((id) => cleanup.categories[id].status === "scanning");
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      // The confirmation dialog keeps the keyboard to itself.
+      if (pending) {
+        return;
+      }
+      if (isToggleSidebar(event)) {
+        event.preventDefault();
+        toggleSidebar();
+      } else if (isBack(event) && view !== "overview") {
+        event.preventDefault();
+        setView("overview");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pending, view, setView, toggleSidebar]);
 
   // The action bar acts on what's checked in the category on screen, or everywhere on the overview.
   const chosen = useMemo(
@@ -58,8 +79,10 @@ export default function App() {
         environment={cleanup.environment}
         scanning={scanning}
         cleaning={cleanup.cleaning}
+        collapsed={sidebarCollapsed}
         onNavigate={setView}
         onRescan={cleanup.scanAll}
+        onToggleCollapsed={toggleSidebar}
       />
       <main className="relative flex min-w-0 flex-1 flex-col">
         {view === "overview" ? (
@@ -83,6 +106,7 @@ export default function App() {
             onRescan={() => void cleanup.scanCategory(view)}
             onReveal={reveal}
             onOpenSettings={openSettings}
+            onBack={() => setView("overview")}
           />
         )}
         {cleanup.outcome && (
