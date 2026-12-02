@@ -1,0 +1,74 @@
+name: macOS DMG Packaging
+
+# One DMG for both Apple silicon and Intel Macs. Release Please calls this for each release; run
+# it by hand to get the DMG as an artifact without releasing.
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag_name:
+        description: The release to attach the DMG to
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  package-macos-dmg:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout release ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag_name || github.ref }}
+
+      # The pnpm version comes from package.json's packageManager.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Build universal DMG
+        run: pnpm run package:macos:dmg
+
+      - name: Verify packaging outputs
+        run: |
+          ls -la src-tauri/target/universal-apple-darwin/release/bundle/dmg
+          cat dist/macos/dmg-manifest.json
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: osouji-macos-dmg
+          path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+      - name: Upload packaging manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: osouji-macos-dmg-manifest
+          path: dist/macos/dmg-manifest.json
+          if-no-files-found: error
+
+      - name: Attach DMG and manifest to GitHub Release
+        if: inputs.tag_name != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag_name }}
+          fail_on_unmatched_files: true
+          files: |
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            dist/macos/dmg-manifest.json

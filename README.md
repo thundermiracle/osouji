@@ -2,6 +2,19 @@
 
 Mac の不要なファイルを探して、まとめてゴミ箱に入れるアプリです。Tauri 2 + React + TypeScript + Rust で作っています。
 
+## ダウンロードとインストール
+
+1. 最新のリリース <https://github.com/thundermiracle/osouji/releases/latest> を開きます。
+2. **Assets** から `Osouji_<バージョン>_universal.dmg` をダウンロードします。Apple シリコンの Mac でも Intel の Mac でも動きます。
+3. DMG を開き、`Osouji.app` を `/Applications` にドラッグします。
+4. 「アプリケーション」から Osouji を開きます。
+
+Apple の公証を受けていないため、macOS が開くのを止めたときは、次のコマンドでダウンロードしたものの印を外してください。
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Osouji.app
+```
+
 ## 探すもの
 
 | カテゴリ                 | 場所                                                                                                                                                                  | 最初から選択するもの                                                                               |
@@ -84,7 +97,16 @@ cargo test --manifest-path src-tauri/Cargo.toml --release -- --ignored --nocaptu
 ## ビルド
 
 ```sh
-pnpm tauri:build   # src-tauri/target/release/bundle/macos/Osouji.app
+pnpm tauri:build              # この Mac の CPU 用: src-tauri/target/release/bundle/macos/Osouji.app
+pnpm run package:macos:dmg    # Apple シリコンと Intel の両方で動く DMG と、その SHA-256 を書いた dist/macos/dmg-manifest.json
 ```
 
+DMG は `src-tauri/target/universal-apple-darwin/release/bundle/dmg` にできます。作るには、両方の CPU 向けの Rust を `rustup target add aarch64-apple-darwin x86_64-apple-darwin` で入れておきます。DMG の見た目を整える AppleScript が Finder を操作するので、ターミナルに Finder の操作の許可を求められることがあります。`CI=true` を付けて実行すると、その手順を省きます。
+
 アドホック署名のため、ビルドし直すと macOS が別のアプリとみなし、フォルダへのアクセス許可を求め直すことがあります。
+
+## リリース
+
+main に push すると、Release Please が Conventional Commits（`feat:`・`fix:` など）を読み、バージョンと CHANGELOG.md を更新するプルリクエストを作ります。それをマージすると GitHub のリリースができ、Apple シリコンと Intel の両方で動く DMG がビルドされて添付されます（`.github/workflows/release-please.yml` と `macos-dmg.yml`）。リリースせずに DMG だけ欲しいときは、Actions の「macOS DMG Packaging」を手で実行すると、成果物として受け取れます。
+
+GitHub Actions の CI は画面側（Biome・tsc・Vitest・ビルド）だけを確かめます。Rust 側は macOS でしかビルドできず、private リポジトリでは macOS のランナーが10倍の時間として数えられるためです。push する前に `pnpm run ci` を通してください。

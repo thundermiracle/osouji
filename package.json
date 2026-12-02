@@ -24,7 +24,8 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "package:macos:dmg": "node ./scripts/package-macos-dmg.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
