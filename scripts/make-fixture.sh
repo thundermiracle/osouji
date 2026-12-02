@@ -81,5 +81,10 @@ blob "Library/Application Support/Google/Chrome/Default/keep-me" 4
 # Old enough for the "untouched for 30 days" button to pick it.
 touch -t 202501010000 "$root/Code/web/node_modules/react/index.js"
 
+# Code as the project folder, as if chosen in the app. Delete the file to choose from scratch.
+settings="$root/Library/Application Support/com.thundermiracle.osouji/settings.json"
+mkdir -p "$(dirname "$settings")"
+printf '{\n  "projectRoots": ["%s/Code"]\n}\n' "$root" >"$settings"
+
 echo "Fixture ready. Try it with:"
 echo "  OSOUJI_HOME=$root pnpm tauri:dev"

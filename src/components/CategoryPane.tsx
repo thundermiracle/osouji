@@ -1,6 +1,13 @@
-import { ChevronLeft, RefreshCw, Settings, Sparkles, TriangleExclamationPoint } from "lucide-react";
+import {
+  ChevronLeft,
+  FolderPlus,
+  RefreshCw,
+  Settings,
+  Sparkles,
+  TriangleExclamationPoint,
+} from "lucide-react";
 import type { ReactNode } from "react";
-import type { CategoryId, CleanupItem } from "../backend/contracts";
+import type { CategoryId, CleanupItem, RefusedFolder } from "../backend/contracts";
 import { CATEGORY_INFO, dateColumn, defaultSort, issueMessage } from "../features/categories";
 import { formatCount, shortenHome } from "../features/format";
 import {
@@ -12,6 +19,7 @@ import {
 } from "../features/selection";
 import type { CategoryState } from "../features/useCleanup";
 import { ItemTable } from "./ItemTable";
+import { FolderNotes, ProjectFolderList, useProjectFolderChanges } from "./ProjectFolders";
 import { Button } from "./ui/Button";
 import { IconTile } from "./ui/IconTile";
 import { Spinner } from "./ui/Spinner";
@@ -68,12 +76,16 @@ interface CategoryPaneProps {
   state: CategoryState;
   selected: ReadonlySet<string>;
   home: string;
+  /** The folders the user chose to look for projects in. */
+  projectFolders: readonly string[];
   busy: boolean;
   onToggle: (id: string) => void;
   onSelect: (ids: Iterable<string>) => void;
   onRescan: () => void;
   onReveal: (id: string) => void;
   onOpenSettings: () => void;
+  onAddProjectFolders: () => Promise<RefusedFolder[]>;
+  onRemoveProjectFolder: (folder: string) => Promise<RefusedFolder[]>;
   onBack: () => void;
 }
 
@@ -82,12 +94,15 @@ export function CategoryPane({
   state,
   selected,
   home,
+  projectFolders,
   busy,
   onToggle,
   onSelect,
   onRescan,
   onReveal,
   onOpenSettings,
+  onAddProjectFolders,
+  onRemoveProjectFolder,
   onBack,
 }: CategoryPaneProps) {
   const info = CATEGORY_INFO[category];
@@ -97,7 +112,12 @@ export function CategoryPane({
   const checkable = removableItems(items);
   const scanning = state.status === "scanning";
   const now = Date.now();
-  const roots = (state.scan?.roots ?? []).map((root) => shortenHome(root, home)).join("、");
+  const folderChanges = useProjectFolderChanges(onAddProjectFolders, onRemoveProjectFolder);
+  const choosesFolders = category === "projectArtifacts";
+  // The project folders are listed below, where they can be changed.
+  const roots = choosesFolders
+    ? ""
+    : (state.scan?.roots ?? []).map((root) => shortenHome(root, home)).join("、");
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -139,6 +159,17 @@ export function CategoryPane({
         <p className="mt-3 max-w-3xl text-[12.5px] leading-relaxed text-zinc-600 dark:text-zinc-400">
           {info.description}
         </p>
+        {choosesFolders && projectFolders.length > 0 && (
+          <>
+            <ProjectFolderList
+              folders={projectFolders}
+              home={home}
+              changes={folderChanges}
+              busy={busy}
+            />
+            <FolderNotes changes={folderChanges} home={home} />
+          </>
+        )}
         <div className="mt-3.5 flex flex-wrap items-center gap-2">
           <Button
             size="sm"
@@ -191,6 +222,24 @@ export function CategoryPane({
         />
       ) : scanning && !state.scan ? (
         <EmptyState icon={<Spinner className="size-6" />} title="スキャン中…" />
+      ) : choosesFolders && state.scan?.issue === "notConfigured" ? (
+        <EmptyState
+          icon={<FolderPlus className="size-6 text-zinc-400" aria-hidden />}
+          title="プロジェクトを置いているフォルダを選んでください"
+          detail="選んだフォルダの中から node_modules・target・.venv などを探します。いくつでも選べ、あとから追加や削除もできます。ホームフォルダ全体や ~/Library の中は選べません。"
+          action={
+            <div className="flex flex-col items-center">
+              <Button
+                variant="primary"
+                onClick={() => void folderChanges.add()}
+                disabled={busy || folderChanges.changing}
+              >
+                フォルダを選ぶ…
+              </Button>
+              <FolderNotes changes={folderChanges} home={home} />
+            </div>
+          }
+        />
       ) : items.length === 0 ? (
         <EmptyState
           icon={<Sparkles className="size-6 text-teal-500" aria-hidden />}

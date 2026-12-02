@@ -91,12 +91,15 @@ export default function App() {
         state={cleanup.categories[page]}
         selected={cleanup.selection[page]}
         home={home}
+        projectFolders={cleanup.environment?.projectRoots ?? []}
         busy={cleanup.cleaning}
         onToggle={(id) => cleanup.toggle(page, id)}
         onSelect={(ids) => cleanup.select(page, ids)}
         onRescan={() => void cleanup.scanCategory(page)}
         onReveal={reveal}
         onOpenSettings={openSettings}
+        onAddProjectFolders={cleanup.addProjectFolders}
+        onRemoveProjectFolder={cleanup.removeProjectFolder}
         onBack={backToOverview}
       />
     );

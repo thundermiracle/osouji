@@ -7,6 +7,8 @@ import type {
   CleanupItem,
   DeleteMode,
   EnvironmentInfo,
+  ProjectFolders,
+  RefusedFolder,
 } from "../backend/contracts";
 import { CATEGORY_IDS, CATEGORY_INFO } from "./categories";
 import { rememberScanAtLaunch, scansAtLaunch } from "./onDemandScans";
@@ -160,6 +162,32 @@ export function useCleanup() {
 
   const dismissOutcome = useCallback(() => setOutcome(null), []);
 
+  /** Changes the project folders, then searches them again; says which picked ones weren't added. */
+  const changeProjectFolders = useCallback(
+    async (change: () => Promise<ProjectFolders>): Promise<RefusedFolder[]> => {
+      const { folders, refused } = await change();
+      const current = environmentRef.current;
+      // When every folder picked was refused, nothing changed and nothing needs scanning again.
+      if (current?.projectRoots.join("\n") !== folders.join("\n")) {
+        environmentRef.current = current && { ...current, projectRoots: folders };
+        setEnvironment(environmentRef.current);
+        void scanCategory("projectArtifacts");
+      }
+      return refused;
+    },
+    [scanCategory],
+  );
+
+  const addProjectFolders = useCallback(
+    () => changeProjectFolders(backend.addProjectFolders),
+    [changeProjectFolders],
+  );
+
+  const removeProjectFolder = useCallback(
+    (folder: string) => changeProjectFolders(() => backend.removeProjectFolder(folder)),
+    [changeProjectFolders],
+  );
+
   return {
     environment,
     categories,
@@ -172,6 +200,8 @@ export function useCleanup() {
     select,
     clean,
     dismissOutcome,
+    addProjectFolders,
+    removeProjectFolder,
   };
 }
 

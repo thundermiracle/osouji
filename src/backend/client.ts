@@ -5,6 +5,7 @@ import type {
   CleanReport,
   DeleteMode,
   EnvironmentInfo,
+  ProjectFolders,
 } from "./contracts";
 
 export const backend = {
@@ -19,4 +20,9 @@ export const backend = {
   revealItem: (id: string) => invoke<void>("reveal_item", { id }),
   /** Opens Privacy & Security → Files and Folders in System Settings. */
   openFilesAndFoldersSettings: () => invoke<void>("open_files_and_folders_settings"),
+  /** Asks for folders in an open panel and adds them; the window never sends a path to add. */
+  addProjectFolders: () => invoke<ProjectFolders>("add_project_folders"),
+  /** Stops looking for projects in one of the project folders. */
+  removeProjectFolder: (folder: string) =>
+    invoke<ProjectFolders>("remove_project_folder", { folder }),
 };

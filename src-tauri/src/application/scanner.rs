@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -24,6 +25,8 @@ pub enum ScanIssue {
     NotRunning,
     /// The tool answered, but with an error, or not in time.
     ToolFailed,
+    /// The user hasn't chosen where to look yet, as with the project folders.
+    NotConfigured,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -208,13 +211,19 @@ fn leftover_candidates(roots: &ScanRoots, probe: &dyn AppProbe) -> Vec<Candidate
 }
 
 fn project_artifacts(project_roots: &[PathBuf]) -> (Vec<Candidate>, Option<ScanIssue>) {
+    if project_roots.is_empty() {
+        return (Vec::new(), Some(ScanIssue::NotConfigured));
+    }
     let existing: Vec<&PathBuf> = project_roots.iter().filter(|root| root.is_dir()).collect();
     if existing.is_empty() {
         return (Vec::new(), Some(ScanIssue::RootMissing));
     }
+    // What a folder chosen inside another holds is listed once.
+    let mut seen = HashSet::new();
     let candidates = existing
         .into_iter()
         .flat_map(|root| project_walker::find_artifacts(root))
+        .filter(|(path, _)| seen.insert(path.clone()))
         .map(|(path, rule)| Candidate {
             project: path.parent().map(Path::to_path_buf),
             path,
@@ -503,6 +512,37 @@ mod tests {
         let scan = scan(CategoryId::ProjectArtifacts, &fixture.roots());
 
         assert_eq!(scan.issue, Some(ScanIssue::RootMissing));
+    }
+
+    #[test]
+    fn waits_for_project_folders_to_be_chosen() {
+        let fixture = Fixture::new();
+        fixture.file("Code/web/package.json", 100);
+        fixture.file("Code/web/node_modules/react/index.js", 9_000);
+        let roots = ScanRoots {
+            project_roots: Vec::new(),
+            ..fixture.roots()
+        };
+
+        let scan = scan(CategoryId::ProjectArtifacts, &roots);
+
+        assert_eq!(scan.issue, Some(ScanIssue::NotConfigured));
+        assert!(scan.items.is_empty());
+    }
+
+    #[test]
+    fn lists_once_what_a_folder_chosen_inside_another_holds() {
+        let fixture = Fixture::new();
+        fixture.file("Code/web/package.json", 100);
+        fixture.file("Code/web/node_modules/react/index.js", 9_000);
+        let roots = ScanRoots {
+            project_roots: vec![fixture.path("Code"), fixture.path("Code/web")],
+            ..fixture.roots()
+        };
+
+        let scan = scan(CategoryId::ProjectArtifacts, &roots);
+
+        assert_eq!(by_relative_path(&fixture, &scan), ["Code/web/node_modules"]);
     }
 
     #[test]

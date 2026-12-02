@@ -14,9 +14,10 @@ import type {
   CleanupItem,
   DeleteMode,
   ItemHint,
+  RefusedFolder,
   ScanIssue,
 } from "../backend/contracts";
-import { baseName } from "./format";
+import { baseName, shortenHome } from "./format";
 import type { SortOrder } from "./selection";
 
 export interface CategoryInfo {
@@ -69,7 +70,7 @@ export const CATEGORY_INFO: Record<CategoryId, CategoryInfo> = {
   projectArtifacts: {
     title: "開発プロジェクト",
     description:
-      "プロジェクトの依存パッケージやビルド結果（node_modules・target・.venv など）です。pnpm install や cargo build でいつでも作り直せますが時間がかかるので、しばらく触っていないプロジェクトから選んでください。",
+      "選んだフォルダの中にある、プロジェクトの依存パッケージやビルド結果（node_modules・target・.venv など）です。pnpm install や cargo build でいつでも作り直せますが時間がかかるので、しばらく触っていないプロジェクトから選んでください。",
     icon: FolderCode,
     tint: "bg-indigo-500",
   },
@@ -269,9 +270,29 @@ export function issueMessage(category: CategoryId, issue: ScanIssue): string {
       ? "ダウンロードフォルダへのアクセスが許可されていません。システム設定の「プライバシーとセキュリティ」→「ファイルとフォルダ」で、Osouji の「ダウンロードフォルダ」をオンにしてください。"
       : "macOS にアクセスを拒否されました。システム設定の「プライバシーとセキュリティ」→「フルディスクアクセス」で Osouji を許可すると読めるようになります。";
   }
+  if (issue === "notConfigured") {
+    return category === "projectArtifacts"
+      ? "プロジェクトを置いているフォルダをまだ選んでいません。開くと選べます"
+      : "探す場所をまだ選んでいません。";
+  }
   return category === "projectArtifacts"
-    ? "プロジェクトのフォルダ（~/Code、~/Projects など）が見つかりませんでした。"
+    ? "選んだフォルダが見つかりませんでした。移動したり名前を変えたりしたときは、選び直してください。"
     : "フォルダが見つかりませんでした。";
+}
+
+/** Why a picked folder wasn't added to the project folders. */
+export function refusalMessage(refused: RefusedFolder, home: string): string {
+  const folder = shortenHome(refused.path, home);
+  switch (refused.reason) {
+    case "home":
+      return `${folder} はホームフォルダ全体（またはその上）なので選べません。プロジェクトを置いているフォルダを選んでください。`;
+    case "library":
+      return `${folder} は ~/Library の中で、アプリが自分のファイルを置く場所なので選べません。`;
+    case "applications":
+      return `${folder} はアプリケーションのフォルダなので選べません。`;
+    case "notAFolder":
+      return `${folder} はフォルダとして読めなかったので、追加しませんでした。`;
+  }
 }
 
 /**

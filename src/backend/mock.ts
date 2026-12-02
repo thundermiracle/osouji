@@ -10,6 +10,7 @@ import type {
   EnvironmentInfo,
   FailedItem,
   ItemHint,
+  ProjectFolders,
   RemovedItem,
 } from "./contracts";
 
@@ -30,12 +31,16 @@ const SCAN_DELAY_MS: Record<CategoryId, number> = {
   leftovers: 1_500,
 };
 
+// No project folders yet, as on a first launch: the projects page asks for them.
 const environment: EnvironmentInfo = {
   home: HOME,
-  projectRoots: [`${HOME}/Code`],
+  projectRoots: [],
   fixtureMode: false,
   disk: { totalBytes: 245 * GB, availableBytes: 61 * GB },
 };
+
+/** What the open panel "picks", one per click; once both are in, it picks the home folder. */
+const PICKED_FOLDERS = [`${HOME}/Code`, `${HOME}/Study`];
 
 interface Demo {
   daysAgo: number;
@@ -290,7 +295,26 @@ const ROOTS: Record<CategoryId, string[]> = {
 };
 
 function scan(category: CategoryId): CategoryScan {
+  if (category === "projectArtifacts") {
+    return environment.projectRoots.length === 0
+      ? { category, roots: [], items: [], issue: "notConfigured" }
+      : { category, roots: environment.projectRoots, items: [...items[category]], issue: null };
+  }
   return { category, roots: ROOTS[category], items: [...items[category]], issue: null };
+}
+
+function addProjectFolder(): ProjectFolders {
+  const next = PICKED_FOLDERS.find((folder) => !environment.projectRoots.includes(folder));
+  if (!next) {
+    return { folders: environment.projectRoots, refused: [{ path: HOME, reason: "home" }] };
+  }
+  environment.projectRoots = [...environment.projectRoots, next];
+  return { folders: environment.projectRoots, refused: [] };
+}
+
+function removeProjectFolder(folder: string): ProjectFolders {
+  environment.projectRoots = environment.projectRoots.filter((root) => root !== folder);
+  return { folders: environment.projectRoots, refused: [] };
 }
 
 /** Removes the items from the demo data; Safari's cache fails so the error banner shows too. */
@@ -343,6 +367,11 @@ export function installBrowserMock() {
       case "reveal_item":
       case "open_files_and_folders_settings":
         return null;
+      case "add_project_folders":
+        await sleep(300);
+        return addProjectFolder();
+      case "remove_project_folder":
+        return removeProjectFolder(args.folder as string);
       default:
         throw new Error(`no mock for ${command}`);
     }

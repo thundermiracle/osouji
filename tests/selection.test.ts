@@ -7,6 +7,7 @@ import {
   defaultSort,
   issueMessage,
   itemTitle,
+  refusalMessage,
 } from "../src/features/categories";
 import { DAY_MS, formatBytes } from "../src/features/format";
 import {
@@ -249,6 +250,28 @@ describe("Docker", () => {
     expect(issueMessage("docker", "notRunning")).toContain("起動していません");
     expect(issueMessage("docker", "toolFailed")).toContain("一覧を読めませんでした");
     expect(issueMessage("docker", "toolFailed")).not.toContain("起動していません");
+  });
+});
+
+describe("project folders", () => {
+  it("asks for them before any are chosen, and names no folder of its own", () => {
+    expect(issueMessage("projectArtifacts", "notConfigured")).toContain("まだ選んでいません");
+    expect(issueMessage("projectArtifacts", "rootMissing")).toContain("選んだフォルダ");
+    expect(issueMessage("projectArtifacts", "rootMissing")).not.toContain("~/Code");
+  });
+
+  it("says why a picked folder wasn't added", () => {
+    const home = "/Users/me";
+    expect(refusalMessage({ path: home, reason: "home" }, home)).toMatch(/^~ はホームフォルダ全体/);
+    expect(
+      refusalMessage({ path: `${home}/Library/Application Support/Code`, reason: "library" }, home),
+    ).toMatch(/^~\/Library\/Application Support\/Code は ~\/Library の中/);
+    expect(refusalMessage({ path: "/Applications", reason: "applications" }, home)).toContain(
+      "アプリケーションのフォルダ",
+    );
+    expect(refusalMessage({ path: `${home}/gone`, reason: "notAFolder" }, home)).toContain(
+      "~/gone",
+    );
   });
 });
 

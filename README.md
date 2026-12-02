@@ -11,13 +11,13 @@ Mac の不要なファイルを探して、まとめてゴミ箱に入れるア�
 | Docker                   | Docker Desktop のディスクイメージの中（`docker` コマンドで調べます）                                                                                                  | ビルドキャッシュ（どのコンテナも使っていないイメージは除く）                                       |
 | アプリとツールの残りもの | 一時フォルダの `kiro-cli-download*`、`~/Library/Application Support/Google/Chrome/OptGuideOnDeviceModel` など、Homebrew の古いバージョン（`brew cleanup` で調べます） | Kiro CLI の残りと Homebrew の古いバージョン（Chrome の AI モデルは除く）                           |
 | ログ                     | `~/Library/Logs` の直下                                                                                                                                               | すべて                                                                                             |
-| 開発プロジェクト         | `~/Code`、`~/Projects` などの下の `node_modules`、`target`、`.venv` など                                                                                              | なし（「30日以上触っていないものを選択」ボタンあり）                                               |
+| 開発プロジェクト         | 選んだフォルダの下の `node_modules`、`target`、`.venv` など                                                                                                           | なし（「30日以上触っていないものを選択」ボタンあり）                                               |
 | ダウンロード             | `~/Downloads` の直下                                                                                                                                                  | なし（「インストーラなどを選択」「90日以上前に追加したものを選択」ボタンあり）                     |
 | アプリケーション         | `/Applications` と `~/Applications`（とその一段下のフォルダ）の `.app`                                                                                                | なし（「90日以上使っていないものを選択」ボタンあり）                                               |
 
 概要の「見つかった不要ファイル」は、アプリケーション以外のカテゴリの合計です。入れてあるアプリは不要なファイルとは限らないので、アプリケーションのサイズはそのカードにだけ出します。
 
-プロジェクトは、ホームフォルダの `Code`・`Developer`・`dev`・`git`・`GitHub`・`Projects`・`repos`・`src`・`Study`・`workspace` のうち、あるものの下を探します。`node_modules` は隣に `package.json` が、`target` は隣に `Cargo.toml` か `pom.xml` があるときだけ数えます。ほかの名前と目印のファイルは `src-tauri/src/domain/artifact_rule.rs` に、開発ツールのキャッシュの場所は `src-tauri/src/domain/dev_cache_rule.rs` にあります。
+プロジェクトは、「開発プロジェクト」で選んだフォルダの下を探します。最初は何も選んでいないので、初めて開いたときに選びます。あとから追加や削除もできます。ホームフォルダ全体（とその上）、`~/Library` の中、アプリケーションのフォルダは選べません。選んだフォルダは `~/Library/Application Support/com.thundermiracle.osouji/settings.json` に保存します。`node_modules` は隣に `package.json` が、`target` は隣に `Cargo.toml` か `pom.xml` があるときだけ数えます。ほかの名前と目印のファイルは `src-tauri/src/domain/artifact_rule.rs` に、開発ツールのキャッシュの場所は `src-tauri/src/domain/dev_cache_rule.rs` にあります。
 
 ダウンロードは macOS の許可が要るので、カテゴリを開いて「スキャンする」を押したときに初めてスキャンします。一度スキャンできれば、次からは起動したときにスキャンします。拒否したときは「システム設定を開く」から許可できます。日付は Finder の「追加日」で比べるので、昨日 zip から展開したフォルダは、中のファイルが古くても新しいものとして扱います。
 
@@ -64,12 +64,14 @@ pnpm run ci      # Biome・tsc・Vitest・ビルドと、cargo fmt・clippy・ca
 
 ### テスト用フォルダで試す
 
-`OSOUJI_HOME` を設定すると、ホームフォルダの代わりにそのフォルダを探します（プロジェクトもその中の `Code` などから、アプリもその中の `Applications` だけから探し、本物の `/Applications` は見ません）。`OSOUJI_PROJECT_ROOTS` と `OSOUJI_APPLICATION_ROOTS`（`:` 区切り）は、プロジェクトとアプリを探す場所を変えます。どれかが設定されている間は、サイドバーに「テスト用フォルダを使用中」と表示し、本物の Docker と Homebrew には触れません（見つからないものとして扱います）。`OSOUJI_HOME` の中の `tmp` が一時フォルダの代わりです。
+`OSOUJI_HOME` を設定すると、ホームフォルダの代わりにそのフォルダを探します（アプリもその中の `Applications` だけから探し、本物の `/Applications` は見ません）。設定もその中の `Library/Application Support/com.thundermiracle.osouji/settings.json` に保存するので、本物の設定は読みも変えもしません。`OSOUJI_APPLICATION_ROOTS`（`:` 区切り）は、アプリを探す場所を変えます。どれかが設定されている間は、サイドバーに「テスト用フォルダを使用中」と表示し、本物の Docker と Homebrew には触れません（見つからないものとして扱います）。`OSOUJI_HOME` の中の `tmp` が一時フォルダの代わりです。
 
 ```sh
 scripts/make-fixture.sh /tmp/osouji-fixture
 OSOUJI_HOME=/tmp/osouji-fixture pnpm tauri:dev
 ```
+
+`scripts/make-fixture.sh` は、プロジェクトのフォルダとしてその中の `Code` を選んだ設定も書きます。最初に選ぶところから試すときは、その `settings.json` を消してください。
 
 ### 実際のホームフォルダを読むだけのテスト
 

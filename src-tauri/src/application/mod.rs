@@ -4,6 +4,7 @@ mod dev_caches;
 mod docker;
 mod item_registry;
 mod leftovers;
+pub mod project_folders;
 mod scan_roots;
 mod scanner;
 mod tools;

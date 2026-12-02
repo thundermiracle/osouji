@@ -6,6 +6,7 @@ pub mod listing;
 pub mod processes;
 pub mod project_walker;
 pub mod remover;
+pub mod settings;
 pub mod spotlight;
 pub mod tools;
 pub mod volume;

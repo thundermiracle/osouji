@@ -32,7 +32,8 @@ export type ScanIssue =
   | "permissionDenied"
   | "toolMissing"
   | "notRunning"
-  | "toolFailed";
+  | "toolFailed"
+  | "notConfigured";
 export type DeleteMode = "trash" | "permanent";
 export type FailureReason =
   | "notScanned"
@@ -93,10 +94,25 @@ export interface DiskSpace {
 
 export interface EnvironmentInfo {
   home: string;
+  /** The folders the user chose to look for projects in; none until they choose. */
   projectRoots: string[];
   /** Whether OSOUJI_HOME or another OSOUJI_* variable points the app at a test folder. */
   fixtureMode: boolean;
   disk: DiskSpace | null;
+}
+
+/** Why a picked folder can't be a project folder. */
+export type FolderRefusal = "home" | "library" | "applications" | "notAFolder";
+
+export interface RefusedFolder {
+  path: string;
+  reason: FolderRefusal;
+}
+
+/** The project folders after a change, and the picked ones that weren't added. */
+export interface ProjectFolders {
+  folders: string[];
+  refused: RefusedFolder[];
 }
 
 export interface RemovedItem {
