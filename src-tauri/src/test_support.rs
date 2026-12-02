@@ -9,8 +9,8 @@ use tempfile::TempDir;
 use crate::application::{AppProbe, CategoryScan, ScanRoots, Tool, ToolOutput, Tools};
 use crate::domain::{CategoryId, CleanupItem};
 
-/// A throwaway folder standing in for the home folder, with projects under `Code` and apps
-/// under `Applications`.
+/// A throwaway folder standing in for the home folder, with projects under `Code`, apps under
+/// `Applications` and the temporary folder at `tmp`.
 pub struct Fixture {
     dir: TempDir,
 }
@@ -72,6 +72,7 @@ impl Fixture {
             home: self.path(""),
             project_roots: vec![self.path("Code")],
             application_roots: vec![self.path("Applications")],
+            temp_dir: self.path("tmp"),
             own_identifier: "com.example.osouji".into(),
         }
     }
@@ -162,6 +163,28 @@ impl Tools for FakeTools {
             .map(|(_, output)| output.clone())
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
     }
+}
+
+/// What `hdiutil info -plist` prints with these images attached, each given by its file and the
+/// device of its whole disk, with one mounted volume.
+pub fn hdiutil_info(images: &[(&str, &str)]) -> String {
+    let images: String = images
+        .iter()
+        .map(|(file, device)| {
+            format!(
+                "<dict><key>image-path</key><string>{file}</string>\
+                 <key>system-entities</key><array>\
+                 <dict><key>dev-entry</key><string>{device}</string></dict>\
+                 <dict><key>dev-entry</key><string>{device}s1</string>\
+                 <key>mount-point</key><string>/Volumes/Image</string></dict>\
+                 </array></dict>"
+            )
+        })
+        .collect();
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+         <plist version=\"1.0\"><dict><key>images</key><array>{images}</array></dict></plist>"
+    )
 }
 
 pub fn item_named<'a>(scan: &'a CategoryScan, name: &str) -> &'a CleanupItem {

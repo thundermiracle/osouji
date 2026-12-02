@@ -20,18 +20,23 @@ pub enum CategoryId {
     Applications,
     /// What Docker keeps in its own disk image: the build cache, and images no container uses.
     Docker,
+    /// What apps and tools leave behind once done with it, or can download again: Homebrew's
+    /// old versions, Kiro CLI's update leftovers and Chrome's on-device AI model.
+    Leftovers,
 }
 
 impl CategoryId {
-    /// Whether an item starts out checked. Only caches, logs and Docker's build cache do, and
-    /// only when nothing about the item calls for a second look (Docker's images carry a hint);
-    /// project folders, downloads and apps are always the user's call.
+    /// Whether an item starts out checked. Only caches, logs, Docker's build cache and what tools
+    /// leave behind do, and only when nothing about the item calls for a second look (Docker's
+    /// images and Chrome's model carry a hint); project folders, downloads and apps are always
+    /// the user's call.
     pub fn preselects(self, hint: Option<ItemHint>) -> bool {
         match self {
             CategoryId::AppCaches
             | CategoryId::DevCaches
             | CategoryId::Logs
-            | CategoryId::Docker => hint.is_none(),
+            | CategoryId::Docker
+            | CategoryId::Leftovers => hint.is_none(),
             CategoryId::ProjectArtifacts | CategoryId::Downloads | CategoryId::Applications => {
                 false
             }
@@ -70,6 +75,7 @@ mod tests {
             (CategoryId::Downloads, "downloads"),
             (CategoryId::Applications, "applications"),
             (CategoryId::Docker, "docker"),
+            (CategoryId::Leftovers, "leftovers"),
         ] {
             let json = format!("\"{name}\"");
             assert_eq!(serde_json::to_string(&category).expect("serialize"), json);

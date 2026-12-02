@@ -24,12 +24,14 @@ const PROTECTED_IN_HOME: &[&str] = &[
 ];
 
 /// Where Osouji looks: the home folder, or a stand-in for it when testing, the folders that
-/// hold code projects, and the folders apps are installed in.
+/// hold code projects, the folders apps are installed in, and the temporary folder.
 #[derive(Clone, Debug)]
 pub struct ScanRoots {
     pub home: PathBuf,
     pub project_roots: Vec<PathBuf>,
     pub application_roots: Vec<PathBuf>,
+    /// The user's temporary folder (`$TMPDIR`), where updaters leave their downloads.
+    pub temp_dir: PathBuf,
     /// This app's bundle identifier; its own caches, logs and bundle are never listed.
     pub own_identifier: String,
 }
@@ -55,6 +57,11 @@ impl ScanRoots {
         self.home.join(".cache")
     }
 
+    /// Where each Chrome keeps its profiles and what it downloaded, its AI model among them.
+    pub fn chrome_dir(&self) -> PathBuf {
+        self.home.join("Library/Application Support/Google")
+    }
+
     /// The folders a category's items must lie inside.
     pub fn roots_for(&self, category: CategoryId) -> Vec<PathBuf> {
         match category {
@@ -66,6 +73,7 @@ impl ScanRoots {
             CategoryId::Applications => self.application_roots.clone(),
             // Docker keeps its items in its own disk image, not in folders Osouji looks in.
             CategoryId::Docker => Vec::new(),
+            CategoryId::Leftovers => vec![self.temp_dir.clone(), self.chrome_dir()],
         }
     }
 
@@ -131,8 +139,34 @@ mod tests {
                 PathBuf::from("/Applications"),
                 PathBuf::from("/Users/me/Applications"),
             ],
+            temp_dir: PathBuf::from("/var/folders/xy/abc/T"),
             own_identifier: "com.example.osouji".into(),
         }
+    }
+
+    #[test]
+    fn leftovers_are_held_to_the_temporary_folder_and_chromes_folder() {
+        let roots = roots();
+        let guard = roots.guard_for(CategoryId::Leftovers);
+        assert_eq!(
+            guard.check(Path::new("/var/folders/xy/abc/T/kiro-cli-downloadAB12CD")),
+            Ok(())
+        );
+        assert_eq!(
+            guard.check(Path::new(
+                "/Users/me/Library/Application Support/Google/Chrome/OptGuideOnDeviceModel"
+            )),
+            Ok(()),
+            "inside Application Support, which only its ancestors can't be"
+        );
+        assert_eq!(
+            guard.check(Path::new("/Users/me/Library/Application Support/Google")),
+            Err(GuardError::IsAllowedRoot)
+        );
+        assert_eq!(
+            guard.check(Path::new("/Users/me/Library/Application Support/Slack")),
+            Err(GuardError::OutsideAllowedRoots)
+        );
     }
 
     #[test]

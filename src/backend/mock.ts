@@ -14,6 +14,7 @@ import type {
 } from "./contracts";
 
 const HOME = "/Users/demo";
+const TEMP = "/var/folders/l7/x8r70qzj/T";
 const DAY_MS = 86_400_000;
 const MB = 1_000_000;
 const GB = 1_000_000_000;
@@ -26,6 +27,7 @@ const SCAN_DELAY_MS: Record<CategoryId, number> = {
   downloads: 700,
   applications: 1_000,
   docker: 800,
+  leftovers: 1_500,
 };
 
 const environment: EnvironmentInfo = {
@@ -50,6 +52,16 @@ interface Demo {
   name?: string;
   command?: string;
 }
+
+/** Hints that say an item can't be removed at all, as the Rust side marks them. */
+const BLOCKING_HINTS: readonly ItemHint[] = [
+  "appleApp",
+  "appRunning",
+  "appNeedsAdmin",
+  "appOtherAccount",
+  "dockerUsageUnknown",
+  "ownerRunning",
+];
 
 const UNCHECKED_CATEGORIES: readonly CategoryId[] = [
   "projectArtifacts",
@@ -83,8 +95,7 @@ function cleanupItem(
     addedMs: category === "downloads" ? date : null,
     lastUsedMs: app ? date : null,
     defaultSelected: !UNCHECKED_CATEGORIES.includes(category) && hint === null,
-    // Every hint on an app says why it can't be removed.
-    removable: !app || hint === null,
+    removable: hint === null || !BLOCKING_HINTS.includes(hint),
     hint,
     command: demo.command ?? null,
   };
@@ -221,6 +232,42 @@ const items: Record<CategoryId, CleanupItem[]> = {
     dockerImage("node:22-slim", "5c6d7e8f9a0b", 220 * MB, 30),
     dockerImage("redis:8.2.2", "1a2b3c4d5e6f", 140 * MB, 60),
   ],
+  leftovers: [
+    cleanupItem(
+      "leftovers",
+      `${HOME}/Library/Application Support/Google/Chrome/OptGuideOnDeviceModel`,
+      4.0 * GB,
+      {
+        daysAgo: 0,
+        hint: "redownloads",
+        tool: "Chrome の AI モデル",
+      },
+    ),
+    cleanupItem("leftovers", `${TEMP}/kiro-cli-downloadjRKwrM`, 940 * MB, {
+      daysAgo: 6,
+      tool: "Kiro CLI（更新の残り）",
+    }),
+    cleanupItem("leftovers", `${TEMP}/kiro-cli-downloadD7rkN4`, 930 * MB, {
+      daysAgo: 5,
+      tool: "Kiro CLI（更新の残り）",
+    }),
+    cleanupItem(
+      "leftovers",
+      `${HOME}/Library/Application Support/Google/Chrome Beta/OptGuideOnDeviceModel`,
+      800 * MB,
+      {
+        daysAgo: 20,
+        hint: "ownerRunning",
+        tool: "Chrome Beta の AI モデル",
+      },
+    ),
+    cleanupItem("leftovers", "brew:cleanup", 480 * MB, {
+      daysAgo: 0,
+      name: "brew cleanup",
+      tool: "Homebrew（古いバージョン）",
+      command: "brew cleanup",
+    }),
+  ],
 };
 
 const ROOTS: Record<CategoryId, string[]> = {
@@ -239,6 +286,7 @@ const ROOTS: Record<CategoryId, string[]> = {
   downloads: [`${HOME}/Downloads`],
   applications: ["/Applications", `${HOME}/Applications`],
   docker: [],
+  leftovers: [TEMP, `${HOME}/Library/Application Support/Google`],
 };
 
 function scan(category: CategoryId): CategoryScan {

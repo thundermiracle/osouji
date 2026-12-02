@@ -6,6 +6,7 @@ import {
   FolderCode,
   type LucideIcon,
   Package,
+  Recycle,
   ScrollText,
 } from "lucide-react";
 import type {
@@ -37,6 +38,7 @@ export const CATEGORY_IDS: readonly CategoryId[] = [
   "appCaches",
   "devCaches",
   "docker",
+  "leftovers",
   "logs",
   "projectArtifacts",
   "downloads",
@@ -95,6 +97,13 @@ export const CATEGORY_INFO: Record<CategoryId, CategoryInfo> = {
     icon: Container,
     tint: "bg-sky-500",
     modes: ["permanent"],
+  },
+  leftovers: {
+    title: "アプリとツールの残りもの",
+    description:
+      "アプリやツールが使い終わっても残しているものです。Homebrew の古いバージョン（brew cleanup で消すので、ゴミ箱には入りません）、Kiro CLI の自動更新が一時フォルダに残すディスクイメージとアプリのコピー（マウントされたままのイメージは取り外してから消します）、Chrome の AI 機能のモデル（Chrome を終了しているときだけ消せます。設定で止めないとまたダウンロードされるので、最初は選択していません）を探します。",
+    icon: Recycle,
+    tint: "bg-rose-500",
   },
 };
 
@@ -185,6 +194,17 @@ export const HINT_INFO: Record<ItemHint, { label: string; explanation: string; t
     label: "使用中か不明",
     explanation:
       "コンテナの一覧を読めなかったため、使われているか確かめられません。Docker Desktop を再起動してから再スキャンしてください。",
+    tone: "caution",
+  },
+  redownloads: {
+    label: "再ダウンロードされる",
+    explanation:
+      "Chrome の AI 機能のためのモデルです。chrome://flags の「Optimization Guide On Device Model」を Disabled にしないと、Chrome がまたダウンロードします。",
+    tone: "caution",
+  },
+  ownerRunning: {
+    label: "起動中",
+    explanation: "これを使うアプリが起動中のため消せません。終了してから再スキャンしてください。",
     tone: "caution",
   },
 };

@@ -13,6 +13,7 @@ export function emptySelection(): Selection {
     downloads: new Set(),
     applications: new Set(),
     docker: new Set(),
+    leftovers: new Set(),
   };
 }
 

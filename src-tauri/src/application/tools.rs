@@ -5,6 +5,8 @@ use std::time::Duration;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
     Docker,
+    Brew,
+    Hdiutil,
 }
 
 impl Tool {
@@ -12,6 +14,8 @@ impl Tool {
     pub fn name(self) -> &'static str {
         match self {
             Tool::Docker => "docker",
+            Tool::Brew => "brew",
+            Tool::Hdiutil => "hdiutil",
         }
     }
 }

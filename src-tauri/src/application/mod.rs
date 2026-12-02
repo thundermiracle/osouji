@@ -3,6 +3,7 @@ mod cleaner;
 mod dev_caches;
 mod docker;
 mod item_registry;
+mod leftovers;
 mod scan_roots;
 mod scanner;
 mod tools;

@@ -266,7 +266,7 @@ fn image_item(image: Image, usage_known: bool) -> CleanupItem {
         .first()
         .cloned()
         .unwrap_or_else(|| format!("<none> ({})", short_id(&image.id)));
-    let mut item = command_item(
+    command_item(
         format!("{IMAGE}{}", image.id),
         name,
         None,
@@ -274,9 +274,7 @@ fn image_item(image: Image, usage_known: bool) -> CleanupItem {
         image.created_ms,
         Some(hint),
         format!("docker image rm {}", shown.join(" ")),
-    );
-    item.removable = usage_known;
-    item
+    )
 }
 
 fn command_item(
@@ -305,7 +303,7 @@ fn command_item(
         added_ms: None,
         last_used_ms: None,
         default_selected: CategoryId::Docker.preselects(hint),
-        removable: true,
+        removable: !hint.is_some_and(ItemHint::blocks_removal),
         hint,
         command: Some(command),
     }

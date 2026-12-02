@@ -70,6 +70,14 @@ blob "Library/Application Support/OsoujiFixture/data.db" 128
 blob Library/Preferences/com.example.osouji-fixture-app.plist 4
 blob "Library/Saved Application State/com.example.osouji-fixture-app.savedState/window" 8
 
+# Leftovers. tmp stands in for the temporary folder: a Kiro CLI update folder goes, its log
+# folder stays. Chrome's AI model goes (once Chrome isn't running), its profile stays.
+blob "tmp/kiro-cli-downloadFIXT01/Kiro%20CLI.dmg" 256
+blob "tmp/kiro-cli-downloadFIXT01/Kiro CLI.app/Contents/MacOS/kiro-cli" 128
+blob tmp/kiro-log/keep-me.log 4
+blob "Library/Application Support/Google/Chrome/OptGuideOnDeviceModel/2025.8.8.1141/weights.bin" 512
+blob "Library/Application Support/Google/Chrome/Default/keep-me" 4
+
 # Old enough for the "untouched for 30 days" button to pick it.
 touch -t 202501010000 "$root/Code/web/node_modules/react/index.js"
 

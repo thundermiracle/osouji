@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::apps::{self, AppProbe};
-use super::{ItemRegistry, RegisteredItem, ScanRoots, Tools, dev_caches, docker};
+use super::{ItemRegistry, RegisteredItem, ScanRoots, Tools, dev_caches, docker, leftovers};
 use crate::domain::{CategoryId, DeleteMode, ItemHint};
 use crate::infra::app_bundle::read_bundle_info;
 use crate::infra::project_walker;
@@ -70,8 +70,8 @@ pub struct CleanOptions {
 
 /// Removes the scanned items with these ids, one at a time. Each is checked again right before
 /// it goes, and a failure is recorded without stopping the rest. Apps always go to the Trash,
-/// whatever the mode, so an uninstall can still be undone; what docker removes is always gone
-/// for good, as it has no file to move.
+/// whatever the mode, so an uninstall can still be undone; what docker and brew remove is
+/// always gone for good, as it has no file to move.
 pub fn clean(
     ids: &[String],
     options: CleanOptions,
@@ -99,6 +99,14 @@ pub fn clean(
                 bytes,
                 related_failures: Vec::new(),
             }),
+            CategoryId::Leftovers => {
+                leftovers::clean(&item, options.mode, roots, remover, probe, tools).map(|bytes| {
+                    Removal {
+                        bytes,
+                        related_failures: Vec::new(),
+                    }
+                })
+            }
             _ => still_a_candidate(&item, roots)
                 .and_then(|()| remove(remover, &item.path, options.mode))
                 .map(|()| Removal {
@@ -131,7 +139,7 @@ pub fn clean(
     report
 }
 
-type Failure = (FailureReason, Option<String>);
+pub(super) type Failure = (FailureReason, Option<String>);
 
 /// What removing one item did.
 struct Removal {
@@ -140,7 +148,7 @@ struct Removal {
     related_failures: Vec<String>,
 }
 
-fn remove(remover: &dyn Remover, path: &Path, mode: DeleteMode) -> Result<(), Failure> {
+pub(super) fn remove(remover: &dyn Remover, path: &Path, mode: DeleteMode) -> Result<(), Failure> {
     remover
         .remove(path, mode)
         .map_err(|error| (reason_for(&error), Some(error.to_string())))
@@ -223,7 +231,7 @@ fn clean_app(
 }
 
 /// Checks, right before removing, that the path still is what the scan found.
-fn still_a_candidate(item: &RegisteredItem, roots: &ScanRoots) -> Result<(), Failure> {
+pub(super) fn still_a_candidate(item: &RegisteredItem, roots: &ScanRoots) -> Result<(), Failure> {
     roots
         .guard_for(item.category)
         .check(&item.path)
@@ -238,6 +246,7 @@ fn still_a_candidate(item: &RegisteredItem, roots: &ScanRoots) -> Result<(), Fai
         CategoryId::Applications => apps::is_app_location(roots, &item.path),
         // Never a file Osouji removes; docker does.
         CategoryId::Docker => false,
+        CategoryId::Leftovers => leftovers::is_leftover(roots, &item.path),
     };
     match fs::symlink_metadata(&item.path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -264,7 +273,7 @@ mod tests {
     use super::*;
     use crate::application::scanner::scan_with;
     use crate::domain::CleanupItem;
-    use crate::test_support::{FakeProbe, FakeTools, Fixture, unscanned_item};
+    use crate::test_support::{FakeProbe, FakeTools, Fixture, hdiutil_info, unscanned_item};
 
     /// Records what it was asked to remove, and how, and deletes it from the fixture instead
     /// of moving it to the Trash.
@@ -744,5 +753,200 @@ mod tests {
                 .as_deref()
                 .is_some_and(|detail| detail.contains("com.example.foo.plist"))
         );
+    }
+
+    /// A Kiro CLI update folder in the fixture's temporary folder, scanned and registered.
+    fn kiro_download(fixture: &Fixture) -> (ItemRegistry, CleanupItem, PathBuf) {
+        fixture.file("tmp/kiro-cli-downloadAB12CD/Kiro%20CLI.dmg", 9_000);
+        fixture.file(
+            "tmp/kiro-cli-downloadAB12CD/Kiro CLI.app/Contents/MacOS/kiro",
+            9_000,
+        );
+        let (registry, items) = scanned(fixture, CategoryId::Leftovers);
+        let item = items.into_iter().next().expect("the Kiro folder");
+        let image = fixture.path("tmp/kiro-cli-downloadAB12CD/Kiro%20CLI.dmg");
+        (registry, item, image)
+    }
+
+    fn with_probe_and_tools(
+        id: &str,
+        registry: &mut ItemRegistry,
+        fixture: &Fixture,
+        remover: &FakeRemover,
+        probe: &FakeProbe,
+        tools: &FakeTools,
+    ) -> CleanReport {
+        clean(
+            &[id.to_owned()],
+            TRASH,
+            registry,
+            &fixture.roots(),
+            remover,
+            probe,
+            tools,
+        )
+    }
+
+    #[test]
+    fn detaches_a_kiro_downloads_image_then_removes_the_folder() {
+        let fixture = Fixture::new();
+        let (mut registry, item, image) = kiro_download(&fixture);
+        let tools = FakeTools::default()
+            .answer(
+                "hdiutil info",
+                &hdiutil_info(&[
+                    (image.to_str().expect("utf-8"), "/dev/disk4"),
+                    ("/Users/me/Downloads/Other.dmg", "/dev/disk5"),
+                ]),
+            )
+            .answer("hdiutil detach", "\"disk4\" ejected.\n");
+        let remover = FakeRemover::default();
+
+        let report = with_probe_and_tools(
+            &item.id,
+            &mut registry,
+            &fixture,
+            &remover,
+            &FakeProbe::mine(),
+            &tools,
+        );
+
+        assert_eq!(report.failed, []);
+        let detached: Vec<String> = tools
+            .calls()
+            .into_iter()
+            .filter(|call| call.starts_with("hdiutil detach"))
+            .collect();
+        assert_eq!(
+            detached,
+            ["hdiutil detach /dev/disk4"],
+            "only its own image"
+        );
+        assert_eq!(
+            remover.paths(),
+            [fixture.path("tmp/kiro-cli-downloadAB12CD")]
+        );
+    }
+
+    #[test]
+    fn keeps_a_kiro_download_whose_image_wont_detach() {
+        let fixture = Fixture::new();
+        let (mut registry, item, image) = kiro_download(&fixture);
+        let tools = FakeTools::default()
+            .answer(
+                "hdiutil info",
+                &hdiutil_info(&[(image.to_str().expect("utf-8"), "/dev/disk4")]),
+            )
+            .refuse(
+                "hdiutil detach",
+                "hdiutil: couldn't unmount \"disk4\" - Resource busy",
+            );
+        let remover = FakeRemover::default();
+
+        let report = with_probe_and_tools(
+            &item.id,
+            &mut registry,
+            &fixture,
+            &remover,
+            &FakeProbe::mine(),
+            &tools,
+        );
+
+        assert_eq!(report.failed[0].reason, FailureReason::InUse);
+        assert!(remover.paths().is_empty());
+        assert!(fixture.exists("tmp/kiro-cli-downloadAB12CD/Kiro%20CLI.dmg"));
+    }
+
+    #[test]
+    fn refuses_chromes_model_while_chrome_runs() {
+        let fixture = Fixture::new();
+        fixture.file(
+            "Library/Application Support/Google/Chrome/OptGuideOnDeviceModel/weights.bin",
+            9_000,
+        );
+        let (mut registry, items) = scanned(&fixture, CategoryId::Leftovers);
+        let chrome_running = FakeProbe {
+            running: Some(vec![PathBuf::from(
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            )]),
+            ..FakeProbe::mine()
+        };
+        let remover = FakeRemover::default();
+
+        let report = with_probe_and_tools(
+            &items[0].id,
+            &mut registry,
+            &fixture,
+            &remover,
+            &chrome_running,
+            &FakeTools::default(),
+        );
+
+        assert_eq!(report.failed[0].reason, FailureReason::Running);
+        assert!(remover.paths().is_empty());
+    }
+
+    #[test]
+    fn removes_homebrews_old_versions_through_brew() {
+        let fixture = Fixture::new();
+        let tools = FakeTools::default()
+            .answer(
+                "brew cleanup --dry-run",
+                "==> This operation would free approximately 80.2MB of disk space.\n",
+            )
+            .answer(
+                "brew cleanup",
+                "==> This operation has freed approximately 81.0MB of disk space.\n",
+            );
+        let items = scan_with(
+            CategoryId::Leftovers,
+            &fixture.roots(),
+            &FakeProbe::mine(),
+            &tools,
+        )
+        .items;
+        let mut registry = ItemRegistry::default();
+        registry.replace_category(CategoryId::Leftovers, &items);
+        let remover = FakeRemover::default();
+
+        let report = with_probe_and_tools(
+            &items[0].id,
+            &mut registry,
+            &fixture,
+            &remover,
+            &FakeProbe::mine(),
+            &tools,
+        );
+
+        assert_eq!(report.failed, []);
+        assert_eq!(
+            report.removed[0].size_bytes,
+            (81.0 * 1024.0 * 1024.0_f64).round() as u64
+        );
+        assert!(tools.calls().contains(&"brew cleanup".to_owned()));
+        assert!(remover.paths().is_empty(), "brew removes it, not the Trash");
+    }
+
+    #[test]
+    fn refuses_a_temporary_folder_that_isnt_a_kiro_download() {
+        let fixture = Fixture::new();
+        fixture.file("tmp/kiro-log/kiro.log", 1_000);
+        let log = fixture
+            .path("tmp/kiro-log")
+            .to_str()
+            .expect("utf-8")
+            .to_owned();
+        let mut registry = ItemRegistry::default();
+        registry.replace_category(
+            CategoryId::Leftovers,
+            &[unscanned_item(CategoryId::Leftovers, &log)],
+        );
+        let remover = FakeRemover::default();
+
+        let report = run(&[log], PERMANENT, &mut registry, &fixture, &remover);
+
+        assert_eq!(report.failed[0].reason, FailureReason::Refused);
+        assert!(remover.paths().is_empty());
+        assert!(fixture.exists("tmp/kiro-log/kiro.log"));
     }
 }

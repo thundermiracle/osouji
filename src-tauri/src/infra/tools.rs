@@ -16,14 +16,20 @@ fn candidates(tool: Tool, home: &Path) -> Vec<PathBuf> {
             home.join(".docker/bin/docker"),
             PathBuf::from("/Applications/Docker.app/Contents/Resources/bin/docker"),
         ],
+        Tool::Brew => vec![
+            PathBuf::from("/opt/homebrew/bin/brew"),
+            PathBuf::from("/usr/local/bin/brew"),
+        ],
+        Tool::Hdiutil => vec![PathBuf::from("/usr/bin/hdiutil")],
     }
 }
 
 /// The PATH a tool runs with: its own folder, then the usual ones.
 const SEARCH_PATH: &str = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
-/// Runs the installed tools. While the app looks at a test folder, none counts as installed, so
-/// trying it out never touches the real Docker.
+/// Runs the installed tools. While the app looks at a test folder, Docker and Homebrew count as
+/// not installed, so trying it out never touches the real ones. hdiutil stays: it's only asked
+/// to detach disk images that lie in the folder being cleaned.
 pub struct SystemTools {
     home: PathBuf,
     fixture_mode: bool,
@@ -38,7 +44,7 @@ impl SystemTools {
     }
 
     fn locate(&self, tool: Tool) -> io::Result<PathBuf> {
-        if self.fixture_mode {
+        if self.fixture_mode && tool != Tool::Hdiutil {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
                 "tools aren't used with a test folder",
@@ -63,7 +69,15 @@ impl Tools for SystemTools {
             Some(folder) => format!("{}:{SEARCH_PATH}", folder.display()),
             None => SEARCH_PATH.to_owned(),
         };
-        let mut child = Command::new(&program)
+        let mut command = Command::new(&program);
+        if tool == Tool::Brew {
+            // Cleaning up must not update Homebrew, nor print tips meant for a terminal.
+            command
+                .env("HOMEBREW_NO_AUTO_UPDATE", "1")
+                .env("HOMEBREW_NO_ENV_HINTS", "1")
+                .env("HOMEBREW_NO_ANALYTICS", "1");
+        }
+        let mut child = command
             .args(args)
             .env("PATH", search_path)
             .stdin(Stdio::null())
@@ -111,13 +125,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn never_runs_a_tool_while_looking_at_a_test_folder() {
+    fn never_runs_docker_or_brew_while_looking_at_a_test_folder() {
         let tools = SystemTools::new(Path::new("/var/empty"), true);
 
-        let error = tools
-            .run(Tool::Docker, &["version"], Duration::from_secs(5))
-            .expect_err("not run");
+        for tool in [Tool::Docker, Tool::Brew] {
+            let error = tools
+                .run(tool, &["--version"], Duration::from_secs(5))
+                .expect_err("not run");
+            assert_eq!(error.kind(), io::ErrorKind::NotFound, "{tool:?}");
+        }
+    }
 
-        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    #[test]
+    fn still_reads_disk_images_while_looking_at_a_test_folder() {
+        let tools = SystemTools::new(Path::new("/var/empty"), true);
+
+        let output = tools
+            .run(Tool::Hdiutil, &["info", "-plist"], Duration::from_secs(30))
+            .expect("hdiutil");
+
+        assert!(output.success);
+        assert!(output.stdout.contains("<plist"));
     }
 }

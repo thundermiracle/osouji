@@ -39,6 +39,26 @@ pub enum ItemHint {
     DockerImage,
     /// A Docker image that may be in use: listing the containers failed, so nobody can tell.
     DockerUsageUnknown,
+    /// The app that keeps it downloads it again unless told not to, like Chrome's AI model.
+    Redownloads,
+    /// The app that keeps it is running, so it can't go now.
+    OwnerRunning,
+}
+
+impl ItemHint {
+    /// Whether the hint says the item can't be removed at all, rather than why it starts out
+    /// unchecked.
+    pub fn blocks_removal(self) -> bool {
+        matches!(
+            self,
+            ItemHint::AppleApp
+                | ItemHint::AppRunning
+                | ItemHint::AppNeedsAdmin
+                | ItemHint::AppOtherAccount
+                | ItemHint::DockerUsageUnknown
+                | ItemHint::OwnerRunning
+        )
+    }
 }
 
 /// One file or folder that can be removed, and what it takes on disk.

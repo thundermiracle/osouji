@@ -5,7 +5,7 @@ use rayon::prelude::*;
 use serde::Serialize;
 
 use super::apps::{self, AppProbe};
-use super::{ScanRoots, Tools, dev_caches, docker};
+use super::{ScanRoots, Tools, dev_caches, docker, leftovers};
 use crate::domain::{CategoryId, CleanupItem, ItemHint, cache_hint, download_hint, library_cache};
 use crate::infra::processes::SystemProbe;
 use crate::infra::{added_time, disk_usage, listing, project_walker, spotlight};
@@ -83,12 +83,22 @@ pub fn scan_with(
             let (items, issue) = docker::scan(tools);
             return finish(category, roots, items, issue);
         }
+        // Folders, measured like the rest, and Homebrew's old versions, which brew measures.
+        CategoryId::Leftovers => {
+            let mut items = measure_all(category, leftover_candidates(roots, probe));
+            items.extend(leftovers::homebrew_item(tools));
+            return finish(category, roots, items, None);
+        }
     };
-    let items: Vec<CleanupItem> = candidates
+    let items = measure_all(category, candidates);
+    finish(category, roots, items, issue)
+}
+
+fn measure_all(category: CategoryId, candidates: Vec<Candidate>) -> Vec<CleanupItem> {
+    candidates
         .into_par_iter()
         .filter_map(|candidate| measure(category, candidate))
-        .collect();
-    finish(category, roots, items, issue)
+        .collect()
 }
 
 /// The scan's result, its items largest first.
@@ -182,6 +192,19 @@ fn app_candidates(roots: &ScanRoots, probe: &dyn AppProbe) -> Vec<Candidate> {
         .collect()
 }
 
+fn leftover_candidates(roots: &ScanRoots, probe: &dyn AppProbe) -> Vec<Candidate> {
+    leftovers::find(roots, probe)
+        .into_iter()
+        .map(|leftover| Candidate {
+            path: leftover.path,
+            project: None,
+            tool: Some(leftover.tool),
+            hint: leftover.hint,
+            app: None,
+        })
+        .collect()
+}
+
 fn project_artifacts(project_roots: &[PathBuf]) -> (Vec<Candidate>, Option<ScanIssue>) {
     let existing: Vec<&PathBuf> = project_roots.iter().filter(|root| root.is_dir()).collect();
     if existing.is_empty() {
@@ -223,8 +246,8 @@ fn measure(category: CategoryId, candidate: Candidate) -> Option<CleanupItem> {
         CategoryId::Downloads => added_time::date_added_ms(&candidate.path),
         _ => None,
     };
-    // An app is removable only when nothing blocks it; everything else always is.
-    let removable = candidate.app.is_none() || candidate.hint.is_none();
+    // Running apps, other people's apps and the like can't be removed; the hint says which.
+    let removable = !candidate.hint.is_some_and(ItemHint::blocks_removal);
     let (bundle_id, version, related, related_bytes, last_used_ms) = match candidate.app {
         Some(app) => {
             let related: Vec<String> = app
@@ -514,6 +537,49 @@ mod tests {
         assert_eq!(busy.hint, Some(ItemHint::AppRunning));
     }
 
+    #[test]
+    fn lists_leftovers_with_chromes_model_unchecked() {
+        let fixture = Fixture::new();
+        fixture.file("tmp/kiro-cli-downloadAB12CD/Kiro%20CLI.dmg", 20_000);
+        fixture.file("tmp/kiro-log/kiro.log", 1_000);
+        fixture.file(
+            "Library/Application Support/Google/Chrome/OptGuideOnDeviceModel/weights.bin",
+            9_000,
+        );
+        let tools = FakeTools::default().answer(
+            "brew cleanup --dry-run",
+            "Would remove: /opt/homebrew/Cellar/node/24.1.0 (2,402 files, 80.2MB)\n\
+             ==> This operation would free approximately 80.2MB of disk space.\n",
+        );
+
+        let scan = scan_with(
+            CategoryId::Leftovers,
+            &fixture.roots(),
+            &FakeProbe::mine(),
+            &tools,
+        );
+
+        let names: Vec<&str> = scan.items.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "brew cleanup",
+                "kiro-cli-downloadAB12CD",
+                "OptGuideOnDeviceModel"
+            ]
+        );
+        let kiro = item_named(&scan, "kiro-cli-downloadAB12CD");
+        assert!(kiro.default_selected);
+        assert_eq!(kiro.tool.as_deref(), Some("Kiro CLI（更新の残り）"));
+        let model = item_named(&scan, "OptGuideOnDeviceModel");
+        assert!(!model.default_selected);
+        assert!(model.removable);
+        assert_eq!(model.hint, Some(ItemHint::Redownloads));
+        let brew = item_named(&scan, "brew cleanup");
+        assert!(brew.default_selected);
+        assert_eq!(brew.command.as_deref(), Some("brew cleanup"));
+    }
+
     /// Scans this Mac's real home folder and prints what it found, removing nothing:
     /// `cargo test --release -- --ignored --nocapture scans_this_mac`. Downloads is left out:
     /// reading it from a terminal makes macOS ask that terminal for access.
@@ -529,6 +595,7 @@ mod tests {
             CategoryId::ProjectArtifacts,
             CategoryId::Applications,
             CategoryId::Docker,
+            CategoryId::Leftovers,
         ] {
             let started = std::time::Instant::now();
             let scan = super::scan(category, &environment.roots, &tools);
