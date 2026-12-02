@@ -15,6 +15,7 @@ const PROJECT_FOLDER_NAMES: &[&str] = &[
     "Projects",
     "repos",
     "src",
+    "Study",
     "workspace",
 ];
 
@@ -99,6 +100,7 @@ mod tests {
         let fixture = Fixture::new();
         fixture.dir("Code");
         fixture.dir("repos");
+        fixture.dir("Study");
         symlink(fixture.path("Code"), fixture.path("Projects")).expect("symlink");
 
         let roots = default_project_roots(&fixture.path(""));
@@ -107,6 +109,6 @@ mod tests {
             .iter()
             .map(|path| fixture.relative(path.to_str().expect("utf-8")))
             .collect();
-        assert_eq!(names, ["Code", "repos"]);
+        assert_eq!(names, ["Code", "repos", "Study"]);
     }
 }

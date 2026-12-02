@@ -15,7 +15,7 @@ Mac の不要なファイルを探して、まとめてゴミ箱に入れるア�
 
 概要の「見つかった不要ファイル」は、アプリケーション以外のカテゴリの合計です。入れてあるアプリは不要なファイルとは限らないので、アプリケーションのサイズはそのカードにだけ出します。
 
-`node_modules` は隣に `package.json` が、`target` は隣に `Cargo.toml` か `pom.xml` があるときだけ数えます。ほかの名前と目印のファイルは `src-tauri/src/domain/artifact_rule.rs` に、開発ツールのキャッシュの場所は `src-tauri/src/domain/dev_cache_rule.rs` にあります。
+プロジェクトは、ホームフォルダの `Code`・`Developer`・`dev`・`git`・`GitHub`・`Projects`・`repos`・`src`・`Study`・`workspace` のうち、あるものの下を探します。`node_modules` は隣に `package.json` が、`target` は隣に `Cargo.toml` か `pom.xml` があるときだけ数えます。ほかの名前と目印のファイルは `src-tauri/src/domain/artifact_rule.rs` に、開発ツールのキャッシュの場所は `src-tauri/src/domain/dev_cache_rule.rs` にあります。
 
 ダウンロードは macOS の許可が要るので、カテゴリを開いて「スキャンする」を押したときに初めてスキャンします。一度スキャンできれば、次からは起動したときにスキャンします。拒否したときは「システム設定を開く」から許可できます。日付は Finder の「追加日」で比べるので、昨日 zip から展開したフォルダは、中のファイルが古くても新しいものとして扱います。
 
