@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import type { EnvironmentInfo } from "../backend/contracts";
 import { CATEGORY_IDS, CATEGORY_INFO } from "../features/categories";
 import { formatBytes } from "../features/format";
-import { totalBytes } from "../features/selection";
+import { foundSize, totalBytes } from "../features/selection";
 import type { CategoryStates } from "../features/useCleanup";
 import type { View } from "../features/useHashView";
 import { IconTile } from "./ui/IconTile";
@@ -93,7 +93,7 @@ export function Sidebar({
               icon={info.icon}
               tint={info.tint}
               title={info.title}
-              size={state.scan ? formatBytes(totalBytes(state.scan.items)) : "—"}
+              size={foundSize(state.scan)}
               busy={state.status === "scanning"}
               onClick={() => onNavigate(id)}
             />

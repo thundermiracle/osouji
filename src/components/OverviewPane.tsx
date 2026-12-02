@@ -2,7 +2,7 @@ import { ChevronRight } from "lucide-react";
 import type { CategoryId, DiskSpace, EnvironmentInfo } from "../backend/contracts";
 import { CATEGORY_IDS, CATEGORY_INFO, issueMessage } from "../features/categories";
 import { formatBytes, formatCount, shortenHome } from "../features/format";
-import { type Selection, selectedItems, totalBytes } from "../features/selection";
+import { foundSize, type Selection, selectedItems, totalBytes } from "../features/selection";
 import type { CategoryState, CategoryStates } from "../features/useCleanup";
 import { IconTile } from "./ui/IconTile";
 import { Spinner } from "./ui/Spinner";
@@ -173,7 +173,7 @@ function CategoryCard({
       </span>
       <span className="shrink-0 text-right">
         <span className="block text-[15px] font-semibold tabular-nums">
-          {state.scan ? formatBytes(totalBytes(items)) : "—"}
+          {foundSize(state.scan)}
         </span>
         <span className="block text-[11px] text-zinc-500 tabular-nums">
           {chosen.length > 0 ? `${formatBytes(totalBytes(chosen))} を選択` : "未選択"}

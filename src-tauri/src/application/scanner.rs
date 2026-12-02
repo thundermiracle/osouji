@@ -5,7 +5,7 @@ use rayon::prelude::*;
 use serde::Serialize;
 
 use super::apps::{self, AppProbe};
-use super::{ScanRoots, dev_caches};
+use super::{ScanRoots, Tools, dev_caches, docker};
 use crate::domain::{CategoryId, CleanupItem, ItemHint, cache_hint, download_hint, library_cache};
 use crate::infra::processes::SystemProbe;
 use crate::infra::{added_time, disk_usage, listing, project_walker, spotlight};
@@ -18,6 +18,10 @@ pub enum ScanIssue {
     RootMissing,
     /// macOS wouldn't let Osouji list a folder this category looks in.
     PermissionDenied,
+    /// The tool this category asks, such as Docker, isn't installed.
+    ToolMissing,
+    /// The tool is installed but doesn't answer, like Docker after Docker Desktop quit.
+    NotRunning,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -48,13 +52,19 @@ struct AppDetails {
 }
 
 /// Finds what `category` could clean and measures each item, largest first. Items that take
-/// no space, or whose paths aren't valid UTF-8, are left out.
-pub fn scan(category: CategoryId, roots: &ScanRoots) -> CategoryScan {
-    scan_with(category, roots, &SystemProbe)
+/// no space, or whose paths aren't valid UTF-8, are left out. `tools` answers for what only a
+/// tool knows about, such as Docker's images.
+pub fn scan(category: CategoryId, roots: &ScanRoots, tools: &dyn Tools) -> CategoryScan {
+    scan_with(category, roots, &SystemProbe, tools)
 }
 
 /// `scan`, asking `probe` which processes run and who this is.
-pub fn scan_with(category: CategoryId, roots: &ScanRoots, probe: &dyn AppProbe) -> CategoryScan {
+pub fn scan_with(
+    category: CategoryId,
+    roots: &ScanRoots,
+    probe: &dyn AppProbe,
+    tools: &dyn Tools,
+) -> CategoryScan {
     let (candidates, issue) = match category {
         // Dev tools' folders in Caches are listed with the dev caches instead.
         CategoryId::AppCaches => entries_in(
@@ -68,11 +78,26 @@ pub fn scan_with(category: CategoryId, roots: &ScanRoots, probe: &dyn AppProbe) 
         CategoryId::ProjectArtifacts => project_artifacts(&roots.project_roots),
         CategoryId::Downloads => entries_in(&roots.downloads_dir(), roots, |_| true, download_hint),
         CategoryId::Applications => (app_candidates(roots, probe), None),
+        // Docker's items aren't files; docker says what each takes.
+        CategoryId::Docker => {
+            let (items, issue) = docker::scan(tools);
+            return finish(category, roots, items, issue);
+        }
     };
-    let mut items: Vec<CleanupItem> = candidates
+    let items: Vec<CleanupItem> = candidates
         .into_par_iter()
         .filter_map(|candidate| measure(category, candidate))
         .collect();
+    finish(category, roots, items, issue)
+}
+
+/// The scan's result, its items largest first.
+fn finish(
+    category: CategoryId,
+    roots: &ScanRoots,
+    mut items: Vec<CleanupItem>,
+    issue: Option<ScanIssue>,
+) -> CategoryScan {
     items.sort_by(|a, b| {
         b.size_bytes
             .cmp(&a.size_bytes)
@@ -240,13 +265,19 @@ fn measure(category: CategoryId, candidate: Candidate) -> Option<CleanupItem> {
         default_selected: category.preselects(candidate.hint),
         removable,
         hint: candidate.hint,
+        command: None,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakeProbe, Fixture, item_named};
+    use crate::test_support::{FakeProbe, FakeTools, Fixture, item_named};
+
+    /// Scans with no tools installed; the categories made of files need none.
+    fn scan(category: CategoryId, roots: &ScanRoots) -> CategoryScan {
+        super::scan(category, roots, &FakeTools::default())
+    }
 
     fn by_relative_path(fixture: &Fixture, scan: &CategoryScan) -> Vec<String> {
         let mut paths: Vec<String> = scan
@@ -463,7 +494,12 @@ mod tests {
             ..FakeProbe::mine()
         };
 
-        let scan = scan_with(CategoryId::Applications, &fixture.roots(), &probe);
+        let scan = scan_with(
+            CategoryId::Applications,
+            &fixture.roots(),
+            &probe,
+            &FakeTools::default(),
+        );
 
         let foo = item_named(&scan, "Foo.app");
         assert_eq!(foo.bundle_id.as_deref(), Some("com.example.foo"));
@@ -485,15 +521,17 @@ mod tests {
     #[ignore = "reads the real home folder"]
     fn scans_this_mac() {
         let environment = crate::infra::environment::resolve("com.thundermiracle.osouji");
+        let tools = crate::infra::tools::SystemTools::new(&environment.roots.home, false);
         for category in [
             CategoryId::AppCaches,
             CategoryId::DevCaches,
             CategoryId::Logs,
             CategoryId::ProjectArtifacts,
             CategoryId::Applications,
+            CategoryId::Docker,
         ] {
             let started = std::time::Instant::now();
-            let scan = scan(category, &environment.roots);
+            let scan = super::scan(category, &environment.roots, &tools);
             let total: u64 = scan.items.iter().map(|item| item.size_bytes).sum();
             let preselected: u64 = scan
                 .items

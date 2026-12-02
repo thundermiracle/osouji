@@ -9,6 +9,7 @@ use crate::application::{self, CategoryScan, CleanOptions, CleanReport};
 use crate::domain::{CategoryId, DeleteMode};
 use crate::infra::processes::SystemProbe;
 use crate::infra::remover::SystemRemover;
+use crate::infra::tools::SystemTools;
 use crate::infra::volume::{self, DiskSpace};
 
 #[derive(Serialize)]
@@ -41,9 +42,11 @@ pub async fn scan_category(
     state: State<'_, AppState>,
 ) -> Result<CategoryScan, String> {
     let roots = state.roots.clone();
-    let scan = tauri::async_runtime::spawn_blocking(move || application::scan(category, &roots))
-        .await
-        .map_err(|error| error.to_string())?;
+    let tools = SystemTools::new(&roots.home, state.fixture_mode);
+    let scan =
+        tauri::async_runtime::spawn_blocking(move || application::scan(category, &roots, &tools))
+            .await
+            .map_err(|error| error.to_string())?;
     state
         .registry
         .lock()
@@ -63,6 +66,7 @@ pub async fn clean_items(
 ) -> Result<CleanReport, String> {
     let roots = state.roots.clone();
     let registry = state.registry.clone();
+    let tools = SystemTools::new(&roots.home, state.fixture_mode);
     tauri::async_runtime::spawn_blocking(move || {
         let mut registry = registry.lock().map_err(|error| error.to_string())?;
         Ok(application::clean(
@@ -75,13 +79,14 @@ pub async fn clean_items(
             &roots,
             &SystemRemover,
             &SystemProbe,
+            &tools,
         ))
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
-/// Shows an item from the last scan in Finder.
+/// Shows an item from the last scan in Finder. What docker removes has no file to show.
 #[tauri::command]
 pub fn reveal_item(id: String, state: State<'_, AppState>) -> Result<(), String> {
     let path = state
@@ -91,6 +96,9 @@ pub fn reveal_item(id: String, state: State<'_, AppState>) -> Result<(), String>
         .get(&id)
         .map(|item| item.path.clone())
         .ok_or("not in the last scan")?;
+    if !path.is_absolute() {
+        return Err("it isn't a file".to_owned());
+    }
     Command::new("/usr/bin/open")
         .arg("-R")
         .arg(path)

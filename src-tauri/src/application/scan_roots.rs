@@ -64,6 +64,8 @@ impl ScanRoots {
             CategoryId::ProjectArtifacts => self.project_roots.clone(),
             CategoryId::Downloads => vec![self.downloads_dir()],
             CategoryId::Applications => self.application_roots.clone(),
+            // Docker keeps its items in its own disk image, not in folders Osouji looks in.
+            CategoryId::Docker => Vec::new(),
         }
     }
 

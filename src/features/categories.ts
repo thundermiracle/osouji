@@ -1,13 +1,20 @@
 import {
   AppWindow,
   Archive,
+  Container,
   Download,
   FolderCode,
   type LucideIcon,
   Package,
   ScrollText,
 } from "lucide-react";
-import type { CategoryId, CleanupItem, ItemHint, ScanIssue } from "../backend/contracts";
+import type {
+  CategoryId,
+  CleanupItem,
+  DeleteMode,
+  ItemHint,
+  ScanIssue,
+} from "../backend/contracts";
 import { baseName } from "./format";
 import type { SortOrder } from "./selection";
 
@@ -21,12 +28,15 @@ export interface CategoryInfo {
   onDemand?: boolean;
   /** Installed apps aren't junk, so they stay out of the overview's total of files found. */
   notJunk?: boolean;
+  /** Where its items can go, when not both ways: apps only to the Trash, Docker's only for good. */
+  modes?: readonly DeleteMode[];
 }
 
 export const CATEGORY_IDS: readonly CategoryId[] = [
   "applications",
   "appCaches",
   "devCaches",
+  "docker",
   "logs",
   "projectArtifacts",
   "downloads",
@@ -76,6 +86,15 @@ export const CATEGORY_INFO: Record<CategoryId, CategoryInfo> = {
     icon: AppWindow,
     tint: "bg-cyan-600",
     notJunk: true,
+    modes: ["trash"],
+  },
+  docker: {
+    title: "Docker",
+    description:
+      "Docker が残しているビルドキャッシュと、どのコンテナも使っていないイメージです。ビルドキャッシュは次のビルドで作り直されます。イメージは docker pull でダウンロードし直せますが、この Mac でビルドしたものは作り直しになるので、最初は選択していません。イメージのサイズにはほかのイメージと共有する部分も含むため、実際に空くのはそれより少ないことがあります。Docker Desktop が起動しているときだけスキャンでき、docker コマンドで完全に削除します（ゴミ箱には入りません）。",
+    icon: Container,
+    tint: "bg-sky-500",
+    modes: ["permanent"],
   },
 };
 
@@ -156,6 +175,18 @@ export const HINT_INFO: Record<ItemHint, { label: string; explanation: string; t
       "この Mac の別のアカウントが入れたアプリです。そのアカウントの人が使っているかもしれないので、ここからは削除しません。",
     tone: "caution",
   },
+  dockerImage: {
+    label: "イメージ",
+    explanation:
+      "どのコンテナも使っていないイメージです。docker pull でダウンロードし直せますが、この Mac でビルドしたものは作り直しになります。サイズにはほかのイメージと共有する部分も含みます。",
+    tone: "caution",
+  },
+  dockerUsageUnknown: {
+    label: "使用中か不明",
+    explanation:
+      "コンテナの一覧を読めなかったため、使われているか確かめられません。Docker Desktop を再起動してから再スキャンしてください。",
+    tone: "caution",
+  },
 };
 
 export interface DateColumn {
@@ -166,16 +197,25 @@ export interface DateColumn {
 const DATE_ADDED: DateColumn = { label: "追加日", of: (item) => item.addedMs };
 const LAST_USED: DateColumn = { label: "最終使用", of: (item) => item.lastUsedMs };
 const LAST_MODIFIED: DateColumn = { label: "最終更新", of: (item) => item.lastModifiedMs };
+// Docker's items keep when the image was made where files keep when they last changed.
+const CREATED: DateColumn = { label: "作成日", of: (item) => item.lastModifiedMs };
 
 /**
  * The date a category's list shows. Downloads use the date added: a folder unzipped yesterday
- * can hold files last modified years ago. Apps use when they were last opened.
+ * can hold files last modified years ago. Apps use when they were last opened, Docker's images
+ * when they were made.
  */
 export function dateColumn(category: CategoryId): DateColumn {
-  if (category === "downloads") {
-    return DATE_ADDED;
+  switch (category) {
+    case "downloads":
+      return DATE_ADDED;
+    case "applications":
+      return LAST_USED;
+    case "docker":
+      return CREATED;
+    default:
+      return LAST_MODIFIED;
   }
-  return category === "applications" ? LAST_USED : LAST_MODIFIED;
 }
 
 /**
@@ -189,6 +229,16 @@ export function defaultSort(category: CategoryId): SortOrder {
 }
 
 export function issueMessage(category: CategoryId, issue: ScanIssue): string {
+  if (issue === "toolMissing") {
+    return category === "docker"
+      ? "Docker が見つかりませんでした。Docker Desktop が入っていればスキャンできます。"
+      : "必要なツールが見つかりませんでした。";
+  }
+  if (issue === "notRunning") {
+    return category === "docker"
+      ? "Docker が起動していません。Docker Desktop を起動してから再スキャンしてください。"
+      : "ツールが応答しませんでした。";
+  }
   if (issue === "permissionDenied") {
     return category === "downloads"
       ? "ダウンロードフォルダへのアクセスが許可されていません。システム設定の「プライバシーとセキュリティ」→「ファイルとフォルダ」で、Osouji の「ダウンロードフォルダ」をオンにしてください。"

@@ -6,7 +6,8 @@ export type CategoryId =
   | "logs"
   | "projectArtifacts"
   | "downloads"
-  | "applications";
+  | "applications"
+  | "docker";
 export type ItemHint =
   | "appleService"
   | "keepsState"
@@ -20,8 +21,10 @@ export type ItemHint =
   | "appleApp"
   | "appRunning"
   | "appNeedsAdmin"
-  | "appOtherAccount";
-export type ScanIssue = "rootMissing" | "permissionDenied";
+  | "appOtherAccount"
+  | "dockerImage"
+  | "dockerUsageUnknown";
+export type ScanIssue = "rootMissing" | "permissionDenied" | "toolMissing" | "notRunning";
 export type DeleteMode = "trash" | "permanent";
 export type FailureReason =
   | "notScanned"
@@ -29,6 +32,7 @@ export type FailureReason =
   | "missing"
   | "permissionDenied"
   | "running"
+  | "inUse"
   | "notRemovable"
   | "relatedNotRemoved"
   | "failed";
@@ -60,6 +64,11 @@ export interface CleanupItem {
   /** Whether it may be removed at all; apps that are running or not the user's may not. */
   removable: boolean;
   hint: ItemHint | null;
+  /**
+   * For what Osouji removes by running the tool that keeps it (Docker): that command, shown in
+   * place of a path. Such items can't go to the Trash; they are always deleted.
+   */
+  command: string | null;
 }
 
 export interface CategoryScan {

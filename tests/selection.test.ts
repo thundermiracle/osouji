@@ -1,10 +1,18 @@
 import { describe, expect, it } from "vitest";
-import type { CleanupItem } from "../src/backend/contracts";
-import { CATEGORY_IDS, dateColumn, defaultSort, itemTitle } from "../src/features/categories";
-import { DAY_MS } from "../src/features/format";
+import type { CategoryScan, CleanupItem } from "../src/backend/contracts";
+import {
+  CATEGORY_IDS,
+  CATEGORY_INFO,
+  dateColumn,
+  defaultSort,
+  issueMessage,
+  itemTitle,
+} from "../src/features/categories";
+import { DAY_MS, formatBytes } from "../src/features/format";
 import {
   defaultIds,
   emptySelection,
+  foundSize,
   idsOlderThan,
   idsWithHint,
   removableItems,
@@ -36,6 +44,7 @@ function item(path: string, overrides: Partial<CleanupItem> = {}): CleanupItem {
     defaultSelected: true,
     removable: true,
     hint: null,
+    command: null,
     ...overrides,
   };
 }
@@ -221,5 +230,43 @@ describe("itemTitle", () => {
       "npm",
     );
     expect(itemTitle(item("/Users/me/.cache/mystery", { category: "devCaches" }))).toBe("mystery");
+  });
+});
+
+describe("Docker", () => {
+  it("deletes Docker's items for good and moves apps only to the Trash", () => {
+    expect(CATEGORY_INFO.docker.modes).toEqual(["permanent"]);
+    expect(CATEGORY_INFO.applications.modes).toEqual(["trash"]);
+    expect(CATEGORY_INFO.logs.modes).toBeUndefined();
+  });
+
+  it("dates images by when they were made", () => {
+    expect(dateColumn("docker").label).toBe("作成日");
+  });
+
+  it("says when Docker is missing or not running", () => {
+    expect(issueMessage("docker", "toolMissing")).toContain("Docker が見つかりませんでした");
+    expect(issueMessage("docker", "notRunning")).toContain("起動していません");
+  });
+});
+
+describe("foundSize", () => {
+  const scan = (items: CleanupItem[], issue: CategoryScan["issue"]): CategoryScan => ({
+    category: "docker",
+    roots: [],
+    items,
+    issue,
+  });
+
+  it("shows a dash before a scan and when the scan couldn't look", () => {
+    expect(foundSize(null)).toBe("—");
+    expect(foundSize(scan([], "notRunning"))).toBe("—");
+  });
+
+  it("shows what was found, even nothing", () => {
+    expect(foundSize(scan([], null))).toBe(formatBytes(0));
+    expect(foundSize(scan([item("/a", { sizeBytes: 2_000_000 })], null))).toBe(
+      formatBytes(2_000_000),
+    );
   });
 });

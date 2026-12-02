@@ -18,7 +18,7 @@ pub fn last_used_ms(apps: &[&Path]) -> Vec<Option<i64>> {
     };
     // `-raw` separates the values with NUL, one per file, "(null)" where there is none.
     let text = String::from_utf8_lossy(&output.stdout);
-    let values: Vec<Option<i64>> = text.split('\0').map(parse_mdls_date).collect();
+    let values: Vec<Option<i64>> = text.split('\0').map(parse_date).collect();
     if values.len() == apps.len() {
         values
     } else {
@@ -26,8 +26,9 @@ pub fn last_used_ms(apps: &[&Path]) -> Vec<Option<i64>> {
     }
 }
 
-/// Parses a date as mdls prints it, such as `2026-12-01 22:35:01 +0000`.
-fn parse_mdls_date(text: &str) -> Option<i64> {
+/// Parses a date as mdls prints it, such as `2026-12-01 22:35:01 +0000`, and as docker does,
+/// which adds the zone's name after the offset.
+pub fn parse_date(text: &str) -> Option<i64> {
     let (date, rest) = text.trim().split_once(' ')?;
     let (time, offset) = rest.split_once(' ')?;
     let numbers = |part: &str, separator: char| -> Option<Vec<i64>> {
@@ -76,15 +77,15 @@ mod tests {
 
     #[test]
     fn parses_mdls_dates_in_any_offset() {
-        let utc = parse_mdls_date("2026-12-01 22:35:01 +0000");
+        let utc = parse_date("2026-12-01 22:35:01 +0000");
         assert_eq!(utc, Some(1_796_164_501_000));
-        assert_eq!(parse_mdls_date("2026-12-02 07:35:01 +0900"), utc);
-        assert_eq!(parse_mdls_date("2026-12-01 17:35:01 -0500"), utc);
+        assert_eq!(parse_date("2026-12-02 07:35:01 +0900"), utc);
+        assert_eq!(parse_date("2026-12-01 17:35:01 -0500"), utc);
     }
 
     #[test]
     fn leaves_missing_dates_unknown() {
-        assert_eq!(parse_mdls_date("(null)"), None);
-        assert_eq!(parse_mdls_date(""), None);
+        assert_eq!(parse_date("(null)"), None);
+        assert_eq!(parse_date(""), None);
     }
 }

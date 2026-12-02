@@ -1,10 +1,12 @@
+use std::cell::RefCell;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use tempfile::TempDir;
 
-use crate::application::{AppProbe, CategoryScan, ScanRoots};
+use crate::application::{AppProbe, CategoryScan, ScanRoots, Tool, ToolOutput, Tools};
 use crate::domain::{CategoryId, CleanupItem};
 
 /// A throwaway folder standing in for the home folder, with projects under `Code` and apps
@@ -105,6 +107,63 @@ impl AppProbe for FakeProbe {
     }
 }
 
+/// Tools that answer from a script: a command line (the tool's name and its arguments) gets the
+/// answer for the longest start it matches, and one nothing answers counts as not installed.
+#[derive(Default)]
+pub struct FakeTools {
+    answers: Vec<(String, ToolOutput)>,
+    calls: RefCell<Vec<String>>,
+}
+
+impl FakeTools {
+    /// Succeeds, printing `stdout`, for command lines that start with `command`.
+    pub fn answer(mut self, command: &str, stdout: &str) -> Self {
+        self.answers.push((
+            command.to_owned(),
+            ToolOutput {
+                success: true,
+                stdout: stdout.to_owned(),
+                stderr: String::new(),
+            },
+        ));
+        self
+    }
+
+    /// Fails, printing `stderr`, for command lines that start with `command`.
+    pub fn refuse(mut self, command: &str, stderr: &str) -> Self {
+        self.answers.push((
+            command.to_owned(),
+            ToolOutput {
+                success: false,
+                stdout: String::new(),
+                stderr: stderr.to_owned(),
+            },
+        ));
+        self
+    }
+
+    /// Every command line run so far, in order.
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.borrow().clone()
+    }
+}
+
+impl Tools for FakeTools {
+    fn run(&self, tool: Tool, args: &[&str], _timeout: Duration) -> io::Result<ToolOutput> {
+        let line = std::iter::once(tool.name())
+            .chain(args.iter().copied())
+            .collect::<Vec<_>>()
+            .join(" ");
+        self.calls.borrow_mut().push(line.clone());
+        self.answers
+            .iter()
+            .filter(|(start, _)| line.starts_with(start.as_str()))
+            .max_by_key(|(start, _)| start.len())
+            .map(|(_, output)| output.clone())
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+    }
+}
+
 pub fn item_named<'a>(scan: &'a CategoryScan, name: &str) -> &'a CleanupItem {
     scan.items
         .iter()
@@ -136,5 +195,6 @@ pub fn unscanned_item(category: CategoryId, path: &str) -> CleanupItem {
         default_selected: true,
         removable: true,
         hint: None,
+        command: None,
     }
 }

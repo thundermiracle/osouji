@@ -10,13 +10,14 @@ interface ActionBarProps {
   scope: "all" | "category";
   items: readonly CleanupItem[];
   busy: boolean;
-  /** Offers 完全に削除; apps always go to the Trash, so their page doesn't. */
-  allowPermanent: boolean;
+  /** The ways offered: apps only go to the Trash, Docker's items only for good. */
+  modes: readonly DeleteMode[];
   onRequest: (mode: DeleteMode) => void;
 }
 
-export function ActionBar({ scope, items, busy, allowPermanent, onRequest }: ActionBarProps) {
+export function ActionBar({ scope, items, busy, modes, onRequest }: ActionBarProps) {
   const none = items.length === 0;
+  const trash = modes.includes("trash");
 
   return (
     <footer className="flex h-14 shrink-0 items-center gap-3 border-t border-zinc-200 bg-zinc-50/80 px-6 dark:border-zinc-800 dark:bg-zinc-950/40">
@@ -44,19 +45,21 @@ export function ActionBar({ scope, items, busy, allowPermanent, onRequest }: Act
             処理中…
           </span>
         )}
-        {allowPermanent && (
+        {modes.includes("permanent") && (
           <Button
-            variant="ghostDanger"
+            variant={trash ? "ghostDanger" : "danger"}
             disabled={none || busy}
             onClick={() => onRequest("permanent")}
           >
             完全に削除…
           </Button>
         )}
-        <Button variant="primary" disabled={none || busy} onClick={() => onRequest("trash")}>
-          <Trash className="size-4" aria-hidden />
-          ゴミ箱に入れる…
-        </Button>
+        {trash && (
+          <Button variant="primary" disabled={none || busy} onClick={() => onRequest("trash")}>
+            <Trash className="size-4" aria-hidden />
+            ゴミ箱に入れる…
+          </Button>
+        )}
       </div>
     </footer>
   );

@@ -25,6 +25,7 @@ const SCAN_DELAY_MS: Record<CategoryId, number> = {
   projectArtifacts: 1_400,
   downloads: 700,
   applications: 1_000,
+  docker: 800,
 };
 
 const environment: EnvironmentInfo = {
@@ -45,6 +46,9 @@ interface Demo {
   bundleId?: string;
   related?: string[];
   relatedBytes?: number;
+  /** For what a tool removes, which has no file: its name, and the command that removes it. */
+  name?: string;
+  command?: string;
 }
 
 const UNCHECKED_CATEGORIES: readonly CategoryId[] = [
@@ -66,7 +70,7 @@ function cleanupItem(
     id: path,
     category,
     path,
-    name: path.slice(path.lastIndexOf("/") + 1),
+    name: demo.name ?? path.slice(path.lastIndexOf("/") + 1),
     project: demo.project ?? null,
     tool: demo.tool ?? null,
     bundleId: demo.bundleId ?? null,
@@ -82,6 +86,7 @@ function cleanupItem(
     // Every hint on an app says why it can't be removed.
     removable: !app || hint === null,
     hint,
+    command: demo.command ?? null,
   };
 }
 
@@ -127,6 +132,14 @@ const app = (
     bundleId,
     related: leftovers.map(([path]) => `${HOME}/Library/${path}`),
     relatedBytes: leftovers.reduce((sum, [, bytes]) => sum + bytes, 0),
+  });
+
+const dockerImage = (name: string, id: string, size: number, daysAgo: number) =>
+  cleanupItem("docker", `docker:image:sha256:${id.padEnd(64, "0")}`, size, {
+    daysAgo,
+    hint: "dockerImage",
+    name: name === "<none>" ? `<none> (${id.slice(0, 12)})` : name,
+    command: `docker image rm ${name === "<none>" ? id.slice(0, 12) : name}`,
   });
 
 const items: Record<CategoryId, CleanupItem[]> = {
@@ -196,6 +209,18 @@ const items: Record<CategoryId, CleanupItem[]> = {
     app("wpsoffice", "com.kingsoft.wpsoffice.mac", 1.2 * GB, 400, "appOtherAccount"),
     app("TablePlus", "com.tinyapp.TablePlus", 180 * MB, 95),
   ],
+  docker: [
+    cleanupItem("docker", "docker:build-cache", 3.2 * GB, {
+      daysAgo: 0,
+      name: "build-cache",
+      tool: "ビルドキャッシュ",
+      command: "docker builder prune --all --force",
+    }),
+    dockerImage("<none>", "3f2a9c1b7d4e", 1.1 * GB, 200),
+    dockerImage("postgres:16.10", "8e1d2c3b4a59", 435 * MB, 120),
+    dockerImage("node:22-slim", "5c6d7e8f9a0b", 220 * MB, 30),
+    dockerImage("redis:8.2.2", "1a2b3c4d5e6f", 140 * MB, 60),
+  ],
 };
 
 const ROOTS: Record<CategoryId, string[]> = {
@@ -213,6 +238,7 @@ const ROOTS: Record<CategoryId, string[]> = {
   projectArtifacts: [`${HOME}/Code`],
   downloads: [`${HOME}/Downloads`],
   applications: ["/Applications", `${HOME}/Applications`],
+  docker: [],
 };
 
 function scan(category: CategoryId): CategoryScan {

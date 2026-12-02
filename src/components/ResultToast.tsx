@@ -18,6 +18,7 @@ const REASONS: Record<FailureReason, string> = {
   missing: "すでにありません。",
   permissionDenied: "macOS に拒否されました。使用中か、権限が足りません。",
   running: "起動中のため削除しませんでした。終了してからもう一度試してください。",
+  inUse: "使用中のため削除しませんでした。",
   notRemovable: "管理者権限が必要か、別のアカウントのアプリです。Finder から削除してください。",
   relatedNotRemoved: "アプリはゴミ箱に入れましたが、関連ファイルの一部が残りました。",
   failed: "削除できませんでした。",
@@ -33,6 +34,12 @@ export function ResultToast({
   const { mode, report, items } = outcome;
   const removedBytes = report.removed.reduce((sum, item) => sum + item.sizeBytes, 0);
   const hasFailures = report.failed.length > 0;
+  // What a tool removes is gone for good even when the rest went to the Trash.
+  const trashed =
+    mode === "trash"
+      ? report.removed.filter((removed) => !items.get(removed.id)?.command).length
+      : 0;
+  const deleted = report.removed.length - trashed;
 
   useEffect(() => {
     if (hasFailures) {
@@ -64,8 +71,13 @@ export function ResultToast({
               <b className="font-semibold">
                 {formatCount(report.removed.length)} 項目（{formatBytes(removedBytes)}）
               </b>
-              を{mode === "trash" ? "ゴミ箱に入れました。" : "完全に削除しました。"}
-              {mode === "trash" && (
+              を
+              {trashed === 0
+                ? "完全に削除しました。"
+                : deleted === 0
+                  ? "ゴミ箱に入れました。"
+                  : `削除しました（${formatCount(trashed)} 項目はゴミ箱へ、コマンドで消す ${formatCount(deleted)} 項目は完全に削除）。`}
+              {trashed > 0 && (
                 <span className="text-zinc-600 dark:text-zinc-400">
                   ゴミ箱を空にするとディスクが空きます。
                 </span>

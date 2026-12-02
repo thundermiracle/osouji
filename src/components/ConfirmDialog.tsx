@@ -28,6 +28,8 @@ export function ConfirmDialog({ mode, items, home, onCancel, onConfirm }: Confir
   const relatedCheckboxId = useId();
   const permanent = mode === "permanent";
   const apps = items.filter((item) => item.category === "applications");
+  // A tool removes these, so they can't go to the Trash.
+  const byCommand = items.filter((item) => item.command !== null);
   const appsWithLeftovers = apps.filter((app) => app.related.length > 0);
   const relatedBytes = includeRelated
     ? appsWithLeftovers.reduce((sum, app) => sum + app.relatedBytes, 0)
@@ -80,14 +82,19 @@ export function ConfirmDialog({ mode, items, home, onCancel, onConfirm }: Confir
             {permanent &&
               apps.length > 0 &&
               " アプリとその関連ファイルは、完全には削除せずゴミ箱に入れます。"}
+            {!permanent &&
+              byCommand.length > 0 &&
+              ` コマンドで消す ${formatCount(byCommand.length)} 項目はゴミ箱に入れられないため、完全に削除します。`}
           </p>
           <ul className="mt-3 max-h-40 space-y-1 overflow-y-auto rounded-lg bg-zinc-50 p-2.5 text-[12px] dark:bg-zinc-900/60">
             {listed.map((item) => (
               <li key={item.id} className="flex gap-2">
-                <span className="min-w-0 flex-1 truncate" title={item.path}>
-                  {item.category === "applications"
-                    ? `${itemTitle(item)}（${shortenHome(item.path, home)}）`
-                    : shortenHome(item.path, home)}
+                <span className="min-w-0 flex-1 truncate" title={item.command ?? item.path}>
+                  {item.command
+                    ? `${itemTitle(item)}（${item.command}）`
+                    : item.category === "applications"
+                      ? `${itemTitle(item)}（${shortenHome(item.path, home)}）`
+                      : shortenHome(item.path, home)}
                 </span>
                 <span className="shrink-0 text-zinc-500 tabular-nums">
                   {formatBytes(item.sizeBytes)}

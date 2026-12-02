@@ -1,5 +1,5 @@
-import type { CategoryId, CleanupItem, ItemHint } from "../backend/contracts";
-import { DAY_MS } from "./format";
+import type { CategoryId, CategoryScan, CleanupItem, ItemHint } from "../backend/contracts";
+import { DAY_MS, formatBytes } from "./format";
 
 /** The checked item ids of each category. */
 export type Selection = Readonly<Record<CategoryId, ReadonlySet<string>>>;
@@ -12,6 +12,7 @@ export function emptySelection(): Selection {
     projectArtifacts: new Set(),
     downloads: new Set(),
     applications: new Set(),
+    docker: new Set(),
   };
 }
 
@@ -70,6 +71,17 @@ export function idsWithHint(items: readonly CleanupItem[], hints: readonly ItemH
   return items
     .filter((item) => item.hint !== null && hints.includes(item.hint))
     .map((item) => item.id);
+}
+
+/**
+ * What a category's scan found, as its size shows: "—" before a scan, and also when the scan
+ * couldn't look (Docker not running, say), so that doesn't read as "nothing to clean".
+ */
+export function foundSize(scan: CategoryScan | null): string {
+  if (!scan || (scan.issue && scan.items.length === 0)) {
+    return "—";
+  }
+  return formatBytes(totalBytes(scan.items));
 }
 
 export function totalBytes(items: readonly CleanupItem[]): number {

@@ -34,6 +34,11 @@ pub enum ItemHint {
     AppNeedsAdmin,
     /// Another account on this Mac owns the app.
     AppOtherAccount,
+    /// A Docker image no container uses. It can be pulled again, but one built on this Mac has
+    /// to be built again, and its size counts layers it may share with other images.
+    DockerImage,
+    /// A Docker image that may be in use: listing the containers failed, so nobody can tell.
+    DockerUsageUnknown,
 }
 
 /// One file or folder that can be removed, and what it takes on disk.
@@ -67,4 +72,7 @@ pub struct CleanupItem {
     /// Whether Osouji may remove it at all; apps that are running or not the user's may not.
     pub removable: bool,
     pub hint: Option<ItemHint>,
+    /// For what Osouji removes by running the tool that keeps it (Docker): that command, shown
+    /// in place of a path. Such items can't go to the Trash; they are always deleted.
+    pub command: Option<String>,
 }

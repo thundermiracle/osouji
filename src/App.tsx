@@ -7,7 +7,7 @@ import { ConfirmDialog } from "./components/ConfirmDialog";
 import { OverviewPane } from "./components/OverviewPane";
 import { ResultToast } from "./components/ResultToast";
 import { Sidebar } from "./components/Sidebar";
-import { CATEGORY_IDS } from "./features/categories";
+import { CATEGORY_IDS, CATEGORY_INFO } from "./features/categories";
 import { selectedItems } from "./features/selection";
 import { isBack, isToggleSidebar } from "./features/shortcuts";
 import { useCleanup } from "./features/useCleanup";
@@ -19,6 +19,8 @@ interface PendingClean {
   mode: DeleteMode;
   items: CleanupItem[];
 }
+
+const BOTH_WAYS: readonly DeleteMode[] = ["permanent", "trash"];
 
 export default function App() {
   const cleanup = useCleanup();
@@ -139,8 +141,15 @@ export default function App() {
           scope={view === "overview" ? "all" : "category"}
           items={chosen}
           busy={cleanup.cleaning || scanning}
-          allowPermanent={view !== "applications"}
-          onRequest={(mode) => setPending({ mode, items: chosen })}
+          modes={view === "overview" ? BOTH_WAYS : (CATEGORY_INFO[view].modes ?? BOTH_WAYS)}
+          onRequest={(mode) =>
+            setPending({
+              // What a tool removes can't go to the Trash; when that's all there is, the
+              // question is about deleting it for good.
+              mode: chosen.every((item) => item.command !== null) ? "permanent" : mode,
+              items: chosen,
+            })
+          }
         />
       </main>
       {pending && (

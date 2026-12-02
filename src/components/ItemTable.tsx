@@ -196,22 +196,34 @@ function ItemRow({
                 </span>
               )}
             </span>
-            <span className="block truncate text-[11px] text-zinc-500" title={item.path}>
-              {shortenHome(item.path, home)} ·{" "}
-              {item.related.length > 0
-                ? `関連ファイル ${formatCount(item.related.length)} か所（${formatBytes(item.relatedBytes)}）`
-                : `${formatCount(item.fileCount)} ファイル`}
-            </span>
+            {/* What a tool removes has no file: the command that removes it stands in. */}
+            {item.command ? (
+              <span
+                className="block truncate font-mono text-[11px] text-zinc-500"
+                title={item.command}
+              >
+                {item.command}
+              </span>
+            ) : (
+              <span className="block truncate text-[11px] text-zinc-500" title={item.path}>
+                {shortenHome(item.path, home)} ·{" "}
+                {item.related.length > 0
+                  ? `関連ファイル ${formatCount(item.related.length)} か所（${formatBytes(item.relatedBytes)}）`
+                  : `${formatCount(item.fileCount)} ファイル`}
+              </span>
+            )}
           </label>
-          <button
-            type="button"
-            title="Finder で表示"
-            aria-label={`${itemTitle(item)} を Finder で表示`}
-            onClick={() => onReveal(item.id)}
-            className="shrink-0 rounded p-1 text-zinc-400 opacity-0 group-hover:opacity-100 hover:bg-zinc-200/70 hover:text-zinc-700 focus-visible:opacity-100 dark:hover:bg-zinc-700 dark:hover:text-zinc-200"
-          >
-            <FolderOpen className="size-3.5" aria-hidden />
-          </button>
+          {!item.command && (
+            <button
+              type="button"
+              title="Finder で表示"
+              aria-label={`${itemTitle(item)} を Finder で表示`}
+              onClick={() => onReveal(item.id)}
+              className="shrink-0 rounded p-1 text-zinc-400 opacity-0 group-hover:opacity-100 hover:bg-zinc-200/70 hover:text-zinc-700 focus-visible:opacity-100 dark:hover:bg-zinc-700 dark:hover:text-zinc-200"
+            >
+              <FolderOpen className="size-3.5" aria-hidden />
+            </button>
+          )}
         </div>
       </td>
       <td className="text-[12px] text-zinc-500">{date}</td>

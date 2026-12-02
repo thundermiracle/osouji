@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use super::apps::{self, AppProbe};
-use super::{ItemRegistry, RegisteredItem, ScanRoots, dev_caches};
+use super::{ItemRegistry, RegisteredItem, ScanRoots, Tools, dev_caches, docker};
 use crate::domain::{CategoryId, DeleteMode, ItemHint};
 use crate::infra::app_bundle::read_bundle_info;
 use crate::infra::project_walker;
@@ -28,6 +28,8 @@ pub enum FailureReason {
     PermissionDenied,
     /// The app is running.
     Running,
+    /// Something still uses it, such as a container made from a Docker image.
+    InUse,
     /// The app is Apple's, or belongs to root or another account.
     NotRemovable,
     /// The app went, but some of its leftovers stayed; the detail lists them.
@@ -68,7 +70,8 @@ pub struct CleanOptions {
 
 /// Removes the scanned items with these ids, one at a time. Each is checked again right before
 /// it goes, and a failure is recorded without stopping the rest. Apps always go to the Trash,
-/// whatever the mode, so an uninstall can still be undone.
+/// whatever the mode, so an uninstall can still be undone; what docker removes is always gone
+/// for good, as it has no file to move.
 pub fn clean(
     ids: &[String],
     options: CleanOptions,
@@ -76,6 +79,7 @@ pub fn clean(
     roots: &ScanRoots,
     remover: &dyn Remover,
     probe: &dyn AppProbe,
+    tools: &dyn Tools,
 ) -> CleanReport {
     let mut report = CleanReport::default();
     for id in ids {
@@ -87,15 +91,20 @@ pub fn clean(
             });
             continue;
         };
-        let outcome = if item.category == CategoryId::Applications {
-            clean_app(&item, options.include_related, roots, remover, probe)
-        } else {
-            still_a_candidate(&item, roots)
+        let outcome = match item.category {
+            CategoryId::Applications => {
+                clean_app(&item, options.include_related, roots, remover, probe)
+            }
+            CategoryId::Docker => docker::clean(&item, tools).map(|bytes| Removal {
+                bytes,
+                related_failures: Vec::new(),
+            }),
+            _ => still_a_candidate(&item, roots)
                 .and_then(|()| remove(remover, &item.path, options.mode))
                 .map(|()| Removal {
                     bytes: item.size_bytes,
                     related_failures: Vec::new(),
-                })
+                }),
         };
         match outcome {
             Ok(removal) => {
@@ -227,6 +236,8 @@ fn still_a_candidate(item: &RegisteredItem, roots: &ScanRoots) -> Result<(), Fai
         CategoryId::ProjectArtifacts => project_walker::artifact_rule_at(&item.path).is_some(),
         CategoryId::Downloads => parent == Some(roots.downloads_dir().as_path()),
         CategoryId::Applications => apps::is_app_location(roots, &item.path),
+        // Never a file Osouji removes; docker does.
+        CategoryId::Docker => false,
     };
     match fs::symlink_metadata(&item.path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -253,7 +264,7 @@ mod tests {
     use super::*;
     use crate::application::scanner::scan_with;
     use crate::domain::CleanupItem;
-    use crate::test_support::{FakeProbe, Fixture, unscanned_item};
+    use crate::test_support::{FakeProbe, FakeTools, Fixture, unscanned_item};
 
     /// Records what it was asked to remove, and how, and deletes it from the fixture instead
     /// of moving it to the Trash.
@@ -305,7 +316,13 @@ mod tests {
 
     fn scanned(fixture: &Fixture, category: CategoryId) -> (ItemRegistry, Vec<CleanupItem>) {
         let mut registry = ItemRegistry::default();
-        let items = scan_with(category, &fixture.roots(), &FakeProbe::mine()).items;
+        let items = scan_with(
+            category,
+            &fixture.roots(),
+            &FakeProbe::mine(),
+            &FakeTools::default(),
+        )
+        .items;
         registry.replace_category(category, &items);
         (registry, items)
     }
@@ -324,6 +341,7 @@ mod tests {
             &fixture.roots(),
             remover,
             &FakeProbe::mine(),
+            &FakeTools::default(),
         )
     }
 
@@ -600,6 +618,7 @@ mod tests {
             &fixture.roots(),
             &remover,
             &running,
+            &FakeTools::default(),
         );
 
         assert_eq!(report.failed[0].reason, FailureReason::Running);
@@ -624,6 +643,7 @@ mod tests {
             &fixture.roots(),
             &remover,
             &someone_else,
+            &FakeTools::default(),
         );
 
         assert_eq!(report.failed[0].reason, FailureReason::NotRemovable);

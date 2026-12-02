@@ -2,13 +2,13 @@ import { ChevronLeft, RefreshCw, Settings, Sparkles, TriangleExclamationPoint } 
 import type { ReactNode } from "react";
 import type { CategoryId, CleanupItem } from "../backend/contracts";
 import { CATEGORY_INFO, dateColumn, defaultSort, issueMessage } from "../features/categories";
-import { formatBytes, formatCount, shortenHome } from "../features/format";
+import { formatCount, shortenHome } from "../features/format";
 import {
   defaultIds,
+  foundSize,
   idsOlderThan,
   idsWithHint,
   removableItems,
-  totalBytes,
 } from "../features/selection";
 import type { CategoryState } from "../features/useCleanup";
 import { ItemTable } from "./ItemTable";
@@ -129,7 +129,7 @@ export function CategoryPane({
           </div>
           <div className="shrink-0 text-right">
             <div className="text-[22px] leading-tight font-semibold tabular-nums">
-              {state.scan ? formatBytes(totalBytes(items)) : "—"}
+              {foundSize(state.scan)}
             </div>
             <div className="text-[11px] text-zinc-500 tabular-nums">
               {formatCount(items.length)} 項目

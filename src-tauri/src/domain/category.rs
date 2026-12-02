@@ -18,15 +18,20 @@ pub enum CategoryId {
     Downloads,
     /// App bundles in the application folders, with the files each keeps in `~/Library`.
     Applications,
+    /// What Docker keeps in its own disk image: the build cache, and images no container uses.
+    Docker,
 }
 
 impl CategoryId {
-    /// Whether an item starts out checked. Only caches and logs do, and only when nothing about
-    /// the item calls for a second look; project folders, downloads and apps are always the
-    /// user's call.
+    /// Whether an item starts out checked. Only caches, logs and Docker's build cache do, and
+    /// only when nothing about the item calls for a second look (Docker's images carry a hint);
+    /// project folders, downloads and apps are always the user's call.
     pub fn preselects(self, hint: Option<ItemHint>) -> bool {
         match self {
-            CategoryId::AppCaches | CategoryId::DevCaches | CategoryId::Logs => hint.is_none(),
+            CategoryId::AppCaches
+            | CategoryId::DevCaches
+            | CategoryId::Logs
+            | CategoryId::Docker => hint.is_none(),
             CategoryId::ProjectArtifacts | CategoryId::Downloads | CategoryId::Applications => {
                 false
             }
@@ -64,6 +69,7 @@ mod tests {
             (CategoryId::ProjectArtifacts, "projectArtifacts"),
             (CategoryId::Downloads, "downloads"),
             (CategoryId::Applications, "applications"),
+            (CategoryId::Docker, "docker"),
         ] {
             let json = format!("\"{name}\"");
             assert_eq!(serde_json::to_string(&category).expect("serialize"), json);
