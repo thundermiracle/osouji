@@ -22,6 +22,8 @@ pub enum ScanIssue {
     ToolMissing,
     /// The tool is installed but doesn't answer, like Docker after Docker Desktop quit.
     NotRunning,
+    /// The tool answered, but with an error, or not in time.
+    ToolFailed,
 }
 
 #[derive(Clone, Debug, Serialize)]

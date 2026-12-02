@@ -244,9 +244,11 @@ describe("Docker", () => {
     expect(dateColumn("docker").label).toBe("作成日");
   });
 
-  it("says when Docker is missing or not running", () => {
+  it("says when Docker is missing, not running, or answers with an error", () => {
     expect(issueMessage("docker", "toolMissing")).toContain("Docker が見つかりませんでした");
     expect(issueMessage("docker", "notRunning")).toContain("起動していません");
+    expect(issueMessage("docker", "toolFailed")).toContain("一覧を読めませんでした");
+    expect(issueMessage("docker", "toolFailed")).not.toContain("起動していません");
   });
 });
 

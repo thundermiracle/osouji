@@ -259,6 +259,11 @@ export function issueMessage(category: CategoryId, issue: ScanIssue): string {
       ? "Docker が起動していません。Docker Desktop を起動してから再スキャンしてください。"
       : "ツールが応答しませんでした。";
   }
+  if (issue === "toolFailed") {
+    return category === "docker"
+      ? "Docker からイメージの一覧を読めませんでした。Docker Desktop を再起動してから再スキャンしてください。"
+      : "ツールから一覧を読めませんでした。";
+  }
   if (issue === "permissionDenied") {
     return category === "downloads"
       ? "ダウンロードフォルダへのアクセスが許可されていません。システム設定の「プライバシーとセキュリティ」→「ファイルとフォルダ」で、Osouji の「ダウンロードフォルダ」をオンにしてください。"

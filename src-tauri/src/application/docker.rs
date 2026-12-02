@@ -18,14 +18,8 @@ const IMAGE: &str = "docker:image:";
 const LOOK: Duration = Duration::from_secs(30);
 const REMOVE: Duration = Duration::from_secs(30 * 60);
 
-/// A line of `docker system df --format json`: what one kind of thing takes.
-#[derive(Deserialize)]
-struct UsageLine {
-    #[serde(rename = "Type")]
-    kind: String,
-    #[serde(rename = "Reclaimable")]
-    reclaimable: String,
-}
+/// What docker says when nothing answers on its socket, as when Docker Desktop isn't running.
+const NOT_RUNNING: &str = "Cannot connect to the Docker daemon";
 
 /// A line of `docker image ls --format json`: an image under one of its names.
 #[derive(Deserialize)]
@@ -53,30 +47,38 @@ struct Image {
 
 /// Docker's build cache and the images no container uses, read through the docker command:
 /// they live in Docker's own disk image, not as files. Docker counts as missing without a
-/// docker command, and as not running when it doesn't answer.
+/// docker command, as not running when nothing answers on its socket, and as failing when it
+/// answers with an error or not in time. Listing the images tells which; `docker system df`
+/// would too, but one broken container makes it fail altogether.
 pub fn scan(tools: &dyn Tools) -> (Vec<CleanupItem>, Option<ScanIssue>) {
-    let usage = match tools.run(Tool::Docker, &["system", "df", "--format", "json"], LOOK) {
-        Ok(output) if output.success => output.stdout,
+    let listed = tools.run(
+        Tool::Docker,
+        &["image", "ls", "--no-trunc", "--format", "json"],
+        LOOK,
+    );
+    let images = match listed {
+        Ok(output) if output.success => parse_images(&output.stdout),
+        Ok(output) if output.stderr.contains(NOT_RUNNING) => {
+            return (Vec::new(), Some(ScanIssue::NotRunning));
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return (Vec::new(), Some(ScanIssue::ToolMissing));
         }
-        _ => return (Vec::new(), Some(ScanIssue::NotRunning)),
+        _ => return (Vec::new(), Some(ScanIssue::ToolFailed)),
     };
-    let mut items: Vec<CleanupItem> = build_cache_bytes(&usage)
+    let mut items: Vec<CleanupItem> = build_cache_bytes(tools)
         .filter(|bytes| *bytes > 0)
         .map(build_cache_item)
         .into_iter()
         .collect();
-    if let Ok(images) = images(tools) {
-        // Images in use aren't listed. When nobody can tell which are, none can be checked.
-        let used = used_image_ids(tools);
-        items.extend(
-            images
-                .into_iter()
-                .filter(|image| used.as_ref().is_none_or(|used| !used.contains(&image.id)))
-                .map(|image| image_item(image, used.is_some())),
-        );
-    }
+    // Images in use aren't listed. When nobody can tell which are, none can be checked.
+    let used = used_image_ids(tools);
+    items.extend(
+        images
+            .into_iter()
+            .filter(|image| used.as_ref().is_none_or(|used| !used.contains(&image.id)))
+            .map(|image| image_item(image, used.is_some())),
+    );
     (items, None)
 }
 
@@ -141,17 +143,16 @@ fn run(tools: &dyn Tools, args: &[&str], timeout: Duration) -> Result<String, St
     }
 }
 
-/// What the build cache would free, from `docker system df`.
-fn build_cache_bytes(usage: &str) -> Option<u64> {
-    usage
-        .lines()
-        .filter_map(|line| serde_json::from_str::<UsageLine>(line).ok())
-        .find(|line| line.kind == "Build Cache")
-        .and_then(|line| {
-            // Such as `13.9GB (100%)`.
-            let size = line.reclaimable.split(" (").next().unwrap_or_default();
-            parse_size(size)
-        })
+/// What the build cache would free, from the `Reclaimable:` line `docker builder du` ends
+/// with. It asks the same builder `docker builder prune` empties. None when docker can't say,
+/// as without buildx; the images are listed all the same.
+fn build_cache_bytes(tools: &dyn Tools) -> Option<u64> {
+    let stdout = run(tools, &["builder", "du"], LOOK).ok()?;
+    stdout.lines().find_map(|line| {
+        line.trim()
+            .strip_prefix("Reclaimable:")
+            .and_then(parse_size)
+    })
 }
 
 /// Every image, once each with all its names, oldest name first as docker lists them.
@@ -316,12 +317,10 @@ mod tests {
     use super::*;
     use crate::test_support::FakeTools;
 
-    const DF: &str = concat!(
-        r#"{"Active":"2","Reclaimable":"1.2GB (45%)","Size":"2.7GB","TotalCount":"5","Type":"Images"}"#,
-        "\n",
-        r#"{"Active":"0","Reclaimable":"13.9GB (100%)","Size":"13.9GB","TotalCount":"212","Type":"Build Cache"}"#,
-        "\n",
-    );
+    const BUILDER_DU: &str = "ID\tRECLAIMABLE\tSIZE\tLAST ACCESSED\n\
+        x2gk7k4qnxnupe1fxu2x2bm3m\ttrue\t13.9GB\t2 weeks ago\n\
+        Reclaimable:\t13.9GB\n\
+        Total:\t13.9GB\n";
     const POSTGRES: &str =
         "sha256:1111111111111111111111111111111111111111111111111111111111111111";
     const REDIS: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
@@ -346,7 +345,7 @@ mod tests {
     /// Docker running, with a stopped container made from redis.
     fn running_docker() -> FakeTools {
         FakeTools::default()
-            .answer("docker system df", DF)
+            .answer("docker builder du", BUILDER_DU)
             .answer("docker image ls", &image_list())
             .answer("docker ps", "abc123\n")
             .answer("docker container inspect", &format!("{REDIS}\n"))
@@ -398,19 +397,64 @@ mod tests {
     }
 
     #[test]
-    fn says_whether_docker_is_missing_or_not_running() {
+    fn says_whether_docker_is_missing_not_running_or_failing() {
         assert_eq!(scan(&FakeTools::default()).1, Some(ScanIssue::ToolMissing));
         let stopped = FakeTools::default().refuse(
-            "docker system df",
-            "Cannot connect to the Docker daemon. Is the docker daemon running?",
+            "docker image ls",
+            "Cannot connect to the Docker daemon at unix:///Users/me/.docker/run/docker.sock. \
+             Is the docker daemon running?",
         );
         assert_eq!(scan(&stopped), (Vec::new(), Some(ScanIssue::NotRunning)));
+        let failing = FakeTools::default().refuse(
+            "docker image ls",
+            "Error response from daemon: write /var/lib/docker: no space left on device",
+        );
+        assert_eq!(scan(&failing), (Vec::new(), Some(ScanIssue::ToolFailed)));
+    }
+
+    #[test]
+    fn still_lists_everything_while_a_broken_container_breaks_docker_system_df() {
+        let tools = running_docker().refuse(
+            "docker system df",
+            "Error response from daemon: failed to retrieve container list: rw layer snapshot \
+             not found for container b9e86c5beb8e",
+        );
+
+        let (items, issue) = scan(&tools);
+
+        assert_eq!(issue, None);
+        assert_eq!(
+            items.len(),
+            3,
+            "the build cache, postgres and the unnamed image"
+        );
+        assert!(
+            !tools
+                .calls()
+                .iter()
+                .any(|call| call.starts_with("docker system df"))
+        );
+    }
+
+    #[test]
+    fn lists_the_images_without_a_build_cache_to_free_or_measure() {
+        let empty =
+            running_docker().answer("docker builder du", "Reclaimable:\t0B\nTotal:\t\t0B\n");
+        let no_buildx = running_docker().refuse("docker builder du", "unknown command");
+
+        for tools in [empty, no_buildx] {
+            let (items, issue) = scan(&tools);
+
+            assert_eq!(issue, None);
+            let names: Vec<&str> = items.iter().map(|item| item.name.as_str()).collect();
+            assert_eq!(names, ["postgres:16.10", "<none> (333333333333)"]);
+        }
     }
 
     #[test]
     fn leaves_images_unchecked_and_locked_when_the_containers_cant_be_listed() {
         let tools = FakeTools::default()
-            .answer("docker system df", DF)
+            .answer("docker builder du", BUILDER_DU)
             .answer("docker image ls", &image_list())
             .refuse("docker ps", "rw layer snapshot not found");
 

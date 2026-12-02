@@ -27,7 +27,12 @@ export type ItemHint =
   | "dockerUsageUnknown"
   | "redownloads"
   | "ownerRunning";
-export type ScanIssue = "rootMissing" | "permissionDenied" | "toolMissing" | "notRunning";
+export type ScanIssue =
+  | "rootMissing"
+  | "permissionDenied"
+  | "toolMissing"
+  | "notRunning"
+  | "toolFailed";
 export type DeleteMode = "trash" | "permanent";
 export type FailureReason =
   | "notScanned"
