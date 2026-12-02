@@ -15,6 +15,8 @@ interface ItemTableProps {
   /** What the date column shows, and its heading. */
   dateLabel: string;
   dateOf: (item: CleanupItem) => number | null;
+  /** How the list is sorted until a column heading is clicked. */
+  initialSort: SortOrder;
   busy: boolean;
   onToggle: (id: string) => void;
   onSelect: (ids: Iterable<string>) => void;
@@ -28,12 +30,13 @@ export function ItemTable({
   now,
   dateLabel,
   dateOf,
+  initialSort,
   busy,
   onToggle,
   onSelect,
   onReveal,
 }: ItemTableProps) {
-  const [order, setOrder] = useState<SortOrder>({ key: "size", descending: true });
+  const [order, setOrder] = useState<SortOrder>(initialSort);
   const sorted = useMemo(() => sortItems(items, order, itemTitle, dateOf), [items, order, dateOf]);
   const checkable = removableItems(items);
   const checkedCount = checkable.filter((item) => selected.has(item.id)).length;

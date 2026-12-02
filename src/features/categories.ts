@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import type { CategoryId, CleanupItem, ItemHint, ScanIssue } from "../backend/contracts";
 import { baseName } from "./format";
+import type { SortOrder } from "./selection";
 
 export interface CategoryInfo {
   title: string;
@@ -23,12 +24,12 @@ export interface CategoryInfo {
 }
 
 export const CATEGORY_IDS: readonly CategoryId[] = [
+  "applications",
   "appCaches",
   "devCaches",
   "logs",
   "projectArtifacts",
   "downloads",
-  "applications",
 ];
 
 export const CATEGORY_INFO: Record<CategoryId, CategoryInfo> = {
@@ -175,6 +176,16 @@ export function dateColumn(category: CategoryId): DateColumn {
     return DATE_ADDED;
   }
   return category === "applications" ? LAST_USED : LAST_MODIFIED;
+}
+
+/**
+ * How a category's list starts out sorted: apps by when they were last opened, the longest
+ * unused first, since those are the ones to uninstall; everything else largest first.
+ */
+export function defaultSort(category: CategoryId): SortOrder {
+  return category === "applications"
+    ? { key: "date", descending: false }
+    : { key: "size", descending: true };
 }
 
 export function issueMessage(category: CategoryId, issue: ScanIssue): string {

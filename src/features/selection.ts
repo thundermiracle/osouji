@@ -90,22 +90,31 @@ export interface SortOrder {
   descending: boolean;
 }
 
+/** Sorts a copy of `items`. Items without a date come last whichever way dates are sorted. */
 export function sortItems(
   items: readonly CleanupItem[],
   order: SortOrder,
   titleOf: (item: CleanupItem) => string,
   dateOf: (item: CleanupItem) => number | null,
 ): CleanupItem[] {
+  const direction = order.descending ? -1 : 1;
   const compare = (a: CleanupItem, b: CleanupItem): number => {
     switch (order.key) {
       case "name":
-        return titleOf(a).localeCompare(titleOf(b), "ja") || a.path.localeCompare(b.path);
-      case "date":
-        return (dateOf(a) ?? 0) - (dateOf(b) ?? 0);
+        return (
+          direction * (titleOf(a).localeCompare(titleOf(b), "ja") || a.path.localeCompare(b.path))
+        );
+      case "date": {
+        const first = dateOf(a);
+        const second = dateOf(b);
+        if (first === null || second === null) {
+          return Number(first === null) - Number(second === null);
+        }
+        return direction * (first - second);
+      }
       case "size":
-        return a.sizeBytes - b.sizeBytes;
+        return direction * (a.sizeBytes - b.sizeBytes);
     }
   };
-  const sorted = [...items].sort(compare);
-  return order.descending ? sorted.reverse() : sorted;
+  return [...items].sort(compare);
 }

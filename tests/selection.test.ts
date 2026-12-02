@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CleanupItem } from "../src/backend/contracts";
-import { dateColumn, itemTitle } from "../src/features/categories";
+import { CATEGORY_IDS, dateColumn, defaultSort, itemTitle } from "../src/features/categories";
 import { DAY_MS } from "../src/features/format";
 import {
   defaultIds,
@@ -173,6 +173,36 @@ describe("sortItems", () => {
   it("does not change the input", () => {
     sortItems(items, { key: "size", descending: false }, itemTitle, modified);
     expect(ids(items)).toEqual(["/b", "/a", "/c"]);
+  });
+
+  it("puts items without a date last, whichever way dates go", () => {
+    const apps = [
+      item("/Unknown.app", { category: "applications", lastUsedMs: null }),
+      item("/Recent.app", { category: "applications", lastUsedMs: 300 }),
+      item("/Old.app", { category: "applications", lastUsedMs: 100 }),
+    ];
+    const lastUsed = dateColumn("applications").of;
+    expect(ids(sortItems(apps, defaultSort("applications"), itemTitle, lastUsed))).toEqual([
+      "/Old.app",
+      "/Recent.app",
+      "/Unknown.app",
+    ]);
+    expect(ids(sortItems(apps, { key: "date", descending: true }, itemTitle, lastUsed))).toEqual([
+      "/Recent.app",
+      "/Old.app",
+      "/Unknown.app",
+    ]);
+  });
+});
+
+describe("category order and default sorting", () => {
+  it("lists the apps first", () => {
+    expect(CATEGORY_IDS[0]).toBe("applications");
+  });
+
+  it("sorts apps by last use, the longest unused first, and the rest by size", () => {
+    expect(defaultSort("applications")).toEqual({ key: "date", descending: false });
+    expect(defaultSort("appCaches")).toEqual({ key: "size", descending: true });
   });
 });
 

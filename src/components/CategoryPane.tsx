@@ -1,7 +1,7 @@
 import { ChevronLeft, RefreshCw, Settings, Sparkles, TriangleExclamationPoint } from "lucide-react";
 import type { ReactNode } from "react";
 import type { CategoryId, CleanupItem } from "../backend/contracts";
-import { CATEGORY_INFO, dateColumn, issueMessage } from "../features/categories";
+import { CATEGORY_INFO, dateColumn, defaultSort, issueMessage } from "../features/categories";
 import { formatBytes, formatCount, shortenHome } from "../features/format";
 import {
   defaultIds,
@@ -215,6 +215,7 @@ export function CategoryPane({
           now={now}
           dateLabel={date.label}
           dateOf={date.of}
+          initialSort={defaultSort(category)}
           busy={busy}
           onToggle={onToggle}
           onSelect={onSelect}
