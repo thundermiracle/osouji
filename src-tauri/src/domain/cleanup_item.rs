@@ -30,7 +30,8 @@ pub enum ItemHint {
     /// The app is running.
     AppRunning,
     /// Root owns the app (the App Store or an installer put it there), so moving it needs an
-    /// administrator's password, which Finder asks for.
+    /// administrator's password. It can be checked; Finder puts it in the Trash and asks for the
+    /// password then.
     AppNeedsAdmin,
     /// Another account on this Mac owns the app.
     AppOtherAccount,
@@ -53,7 +54,6 @@ impl ItemHint {
             self,
             ItemHint::AppleApp
                 | ItemHint::AppRunning
-                | ItemHint::AppNeedsAdmin
                 | ItemHint::AppOtherAccount
                 | ItemHint::DockerUsageUnknown
                 | ItemHint::OwnerRunning

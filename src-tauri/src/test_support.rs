@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::fs;
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -78,11 +79,13 @@ impl Fixture {
     }
 }
 
-/// The running system as a test wants it: whose uid this is, and what runs (`None` when `ps`
-/// is to fail).
+/// The running system as a test wants it: whose uid this is, what runs (`None` when `ps` is to
+/// fail), which paths root owns, as a test can't make them so, and which uids have no account.
 pub struct FakeProbe {
     pub uid: u32,
     pub running: Option<Vec<PathBuf>>,
+    pub root_owned: Vec<PathBuf>,
+    pub gone_accounts: Vec<u32>,
 }
 
 impl FakeProbe {
@@ -92,6 +95,8 @@ impl FakeProbe {
             // SAFETY: getuid takes nothing and cannot fail.
             uid: unsafe { libc::getuid() },
             running: Some(Vec::new()),
+            root_owned: Vec::new(),
+            gone_accounts: Vec::new(),
         }
     }
 }
@@ -99,6 +104,18 @@ impl FakeProbe {
 impl AppProbe for FakeProbe {
     fn my_uid(&self) -> u32 {
         self.uid
+    }
+
+    fn owner_uid(&self, path: &Path) -> u32 {
+        if self.root_owned.iter().any(|owned| owned == path) {
+            0
+        } else {
+            fs::symlink_metadata(path).map_or(0, |metadata| metadata.uid())
+        }
+    }
+
+    fn has_account(&self, uid: u32) -> bool {
+        !self.gone_accounts.contains(&uid)
     }
 
     fn running_executables(&self) -> io::Result<Vec<PathBuf>> {

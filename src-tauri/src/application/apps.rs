@@ -11,6 +11,12 @@ use crate::infra::listing;
 /// What uninstalling needs to know about the running system; tests fake it.
 pub trait AppProbe {
     fn my_uid(&self) -> u32;
+    /// The uid that owns `path`; root's when that can't be read.
+    fn owner_uid(&self, path: &Path) -> u32 {
+        fs::symlink_metadata(path).map_or(0, |metadata| metadata.uid())
+    }
+    /// Whether `uid` is an account on this Mac; yes when that can't be told.
+    fn has_account(&self, uid: u32) -> bool;
     /// The executables of every running process, of every account.
     fn running_executables(&self) -> io::Result<Vec<PathBuf>>;
 }
@@ -29,7 +35,6 @@ pub struct FoundApp {
 /// this app itself. When the running processes can't be listed, every app counts as running.
 pub fn find(roots: &ScanRoots, probe: &dyn AppProbe) -> Vec<FoundApp> {
     let running = probe.running_executables().ok();
-    let my_uid = probe.my_uid();
     roots
         .application_roots
         .iter()
@@ -39,7 +44,7 @@ pub fn find(roots: &ScanRoots, probe: &dyn AppProbe) -> Vec<FoundApp> {
             if info.id == roots.own_identifier {
                 return None;
             }
-            let block = block_for(&path, &info, my_uid, running.as_deref());
+            let block = block_for(&path, &info, probe, running.as_deref());
             let related = existing_leftovers(roots, &info);
             Some(FoundApp {
                 path,
@@ -51,27 +56,28 @@ pub fn find(roots: &ScanRoots, probe: &dyn AppProbe) -> Vec<FoundApp> {
         .collect()
 }
 
-/// Why `app` can't be removed now, if it can't. `running` is `None` when it couldn't be told,
-/// which counts as running.
+/// What stands in the way of removing `app` now, if anything. `running` is `None` when it
+/// couldn't be told, which counts as running.
 pub fn block_for(
     app: &Path,
     info: &BundleInfo,
-    my_uid: u32,
+    probe: &dyn AppProbe,
     running: Option<&[PathBuf]>,
 ) -> Option<ItemHint> {
-    let owner_uid = fs::symlink_metadata(app).map_or(0, |metadata| metadata.uid());
     let running = running.is_none_or(|executables| {
         executables
             .iter()
             .any(|executable| executable.starts_with(app))
     });
+    let owner_uid = probe.owner_uid(app);
     app_block(
         &AppFacts {
             bundle_id: &info.id,
             owner_uid,
+            owner_has_account: probe.has_account(owner_uid),
             running,
         },
-        my_uid,
+        probe.my_uid(),
     )
 }
 
@@ -246,6 +252,23 @@ mod tests {
         assert_eq!(
             find(&fixture.roots(), &someone_else)[0].block,
             Some(ItemHint::AppOtherAccount)
+        );
+    }
+
+    #[test]
+    fn lets_an_administrator_remove_apps_of_a_uid_no_account_has() {
+        let fixture = Fixture::new();
+        fixture.app("Applications/Foo.app", "com.example.foo", "Foo", 100);
+        // Foo is this test's, so to the next uid it's an app a migration left behind.
+        let migrated = FakeProbe {
+            uid: FakeProbe::mine().uid + 1,
+            gone_accounts: vec![FakeProbe::mine().uid],
+            ..FakeProbe::mine()
+        };
+
+        assert_eq!(
+            find(&fixture.roots(), &migrated)[0].block,
+            Some(ItemHint::AppNeedsAdmin)
         );
     }
 

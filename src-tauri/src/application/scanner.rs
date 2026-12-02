@@ -580,6 +580,33 @@ mod tests {
     }
 
     #[test]
+    fn lets_apps_root_owns_be_checked_saying_they_need_an_administrator() {
+        let fixture = Fixture::new();
+        fixture.app(
+            "Applications/Store.app",
+            "com.example.store",
+            "Store",
+            9_000,
+        );
+        let probe = FakeProbe {
+            root_owned: vec![fixture.path("Applications/Store.app")],
+            ..FakeProbe::mine()
+        };
+
+        let scan = scan_with(
+            CategoryId::Applications,
+            &fixture.roots(),
+            &probe,
+            &FakeTools::default(),
+        );
+
+        let store = item_named(&scan, "Store.app");
+        assert_eq!(store.hint, Some(ItemHint::AppNeedsAdmin));
+        assert!(store.removable);
+        assert!(!store.default_selected);
+    }
+
+    #[test]
     fn lists_leftovers_with_chromes_model_unchecked() {
         let fixture = Fixture::new();
         fixture.file("tmp/kiro-cli-downloadAB12CD/Kiro%20CLI.dmg", 20_000);

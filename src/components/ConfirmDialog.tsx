@@ -30,6 +30,8 @@ export function ConfirmDialog({ mode, items, home, onCancel, onConfirm }: Confir
   const apps = items.filter((item) => item.category === "applications");
   // A tool removes these, so they can't go to the Trash.
   const byCommand = items.filter((item) => item.command !== null);
+  // Finder puts these in the Trash, asking for an administrator's password.
+  const byFinder = apps.filter((app) => app.hint === "appNeedsAdmin");
   const appsWithLeftovers = apps.filter((app) => app.related.length > 0);
   const relatedBytes = includeRelated
     ? appsWithLeftovers.reduce((sum, app) => sum + app.relatedBytes, 0)
@@ -85,6 +87,8 @@ export function ConfirmDialog({ mode, items, home, onCancel, onConfirm }: Confir
             {!permanent &&
               byCommand.length > 0 &&
               ` コマンドで消す ${formatCount(byCommand.length)} 項目はゴミ箱に入れられないため、完全に削除します。`}
+            {byFinder.length > 0 &&
+              ` 管理者権限が必要なアプリ ${formatCount(byFinder.length)} 個は Finder がゴミ箱に入れるので、管理者のパスワードを求められ、「戻す」も使えます。初めてのときは、Osouji が Finder を操作してよいかも尋ねられます。`}
           </p>
           <ul className="mt-3 max-h-40 space-y-1 overflow-y-auto rounded-lg bg-zinc-50 p-2.5 text-[12px] dark:bg-zinc-900/60">
             {listed.map((item) => (

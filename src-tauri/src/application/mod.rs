@@ -2,6 +2,7 @@ mod apps;
 mod cleaner;
 mod dev_caches;
 mod docker;
+mod finder;
 mod item_registry;
 mod leftovers;
 pub mod project_folders;

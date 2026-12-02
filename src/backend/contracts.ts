@@ -43,6 +43,8 @@ export type FailureReason =
   | "running"
   | "inUse"
   | "notRemovable"
+  | "cancelled"
+  | "automationDenied"
   | "relatedNotRemoved"
   | "failed";
 

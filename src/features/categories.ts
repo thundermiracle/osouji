@@ -85,7 +85,7 @@ export const CATEGORY_INFO: Record<CategoryId, CategoryInfo> = {
   applications: {
     title: "アプリケーション",
     description:
-      "使っていないアプリを、設定やキャッシュなど ~/Library に残る関連ファイルと一緒にゴミ箱に入れます。起動中のアプリ、Apple のアプリ、App Store やインストーラで入れたアプリ（管理者権限が必要）、別のアカウントのアプリは選べません。それらは Finder から削除してください。",
+      "使っていないアプリを、設定やキャッシュなど ~/Library に残る関連ファイルと一緒にゴミ箱に入れます。App Store やインストーラで入れたアプリと、この Mac にないアカウントのアプリは Finder がゴミ箱に入れ、そのときに管理者のパスワードを求めます。起動中のアプリ、Apple のアプリ、この Mac の別のアカウントのアプリは選べません。",
     icon: AppWindow,
     tint: "bg-cyan-600",
     notJunk: true,
@@ -176,7 +176,7 @@ export const HINT_INFO: Record<ItemHint, { label: string; explanation: string; t
   appNeedsAdmin: {
     label: "管理者権限が必要",
     explanation:
-      "App Store やインストーラで入れたアプリで、削除には管理者のパスワードが要ります。Finder でゴミ箱に入れてください。",
+      "App Store やインストーラで入れたアプリか、この Mac にないアカウント（前の Mac から移したときの名残など）のアプリです。ゴミ箱に入れるときに Finder が管理者のパスワードを求めます。",
     tone: "caution",
   },
   appOtherAccount: {

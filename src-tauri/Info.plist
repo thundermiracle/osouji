@@ -4,5 +4,7 @@
 <dict>
   <key>NSDownloadsFolderUsageDescription</key>
   <string>ダウンロードフォルダの中から、もう使っていないファイルを探すために使います。</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>管理者権限が必要なアプリを、Finder を使ってゴミ箱に入れるために使います。</string>
 </dict>
 </plist>

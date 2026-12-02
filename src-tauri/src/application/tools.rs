@@ -7,6 +7,8 @@ pub enum Tool {
     Docker,
     Brew,
     Hdiutil,
+    /// Runs AppleScript, here to have Finder put apps in the Trash.
+    Osascript,
 }
 
 impl Tool {
@@ -16,6 +18,7 @@ impl Tool {
             Tool::Docker => "docker",
             Tool::Brew => "brew",
             Tool::Hdiutil => "hdiutil",
+            Tool::Osascript => "osascript",
         }
     }
 }

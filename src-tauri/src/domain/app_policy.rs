@@ -5,18 +5,21 @@ pub struct AppFacts<'a> {
     pub bundle_id: &'a str,
     /// The uid that owns the `.app` folder.
     pub owner_uid: u32,
+    /// Whether that uid is an account on this Mac. One a migration from another Mac left, or
+    /// one whose account was deleted, isn't.
+    pub owner_has_account: bool,
     pub running: bool,
 }
 
-/// Why an app can't be uninstalled here, if it can't. Apple's apps and running apps are left
-/// alone, and so are apps owned by root or another account: moving those needs an
-/// administrator's password, which only Finder asks for.
+/// What stands in the way of uninstalling an app, if anything. Apple's apps, running apps and
+/// other accounts' apps are left alone. An app root owns, or a uid no account on this Mac has,
+/// can go once an administrator allows it, which Finder asks for; `AppNeedsAdmin` says so.
 pub fn app_block(facts: &AppFacts, my_uid: u32) -> Option<ItemHint> {
     if facts.bundle_id.starts_with("com.apple.") {
         Some(ItemHint::AppleApp)
     } else if facts.running {
         Some(ItemHint::AppRunning)
-    } else if facts.owner_uid == 0 {
+    } else if facts.owner_uid == 0 || !facts.owner_has_account {
         Some(ItemHint::AppNeedsAdmin)
     } else if facts.owner_uid != my_uid {
         Some(ItemHint::AppOtherAccount)
@@ -35,6 +38,7 @@ mod tests {
         AppFacts {
             bundle_id,
             owner_uid,
+            owner_has_account: true,
             running,
         }
     }
@@ -53,15 +57,32 @@ mod tests {
     }
 
     #[test]
-    fn apps_of_root_and_other_accounts_stay() {
+    fn apps_of_root_need_an_administrator_and_other_accounts_apps_stay() {
         assert_eq!(
             app_block(&facts("com.tinyspeck.slackmacgap", 0, false), ME),
             Some(ItemHint::AppNeedsAdmin)
         );
         assert_eq!(
-            app_block(&facts("com.brave.Browser", 501, false), ME),
+            app_block(&facts("com.brave.Browser", 503, false), ME),
             Some(ItemHint::AppOtherAccount)
         );
+    }
+
+    #[test]
+    fn apps_of_a_uid_no_account_has_need_an_administrator() {
+        let left_by_a_migration = AppFacts {
+            owner_has_account: false,
+            ..facts("com.brave.Browser", 501, false)
+        };
+        assert_eq!(
+            app_block(&left_by_a_migration, ME),
+            Some(ItemHint::AppNeedsAdmin)
+        );
+        let running = AppFacts {
+            owner_has_account: false,
+            ..facts("com.raycast.macos", 501, true)
+        };
+        assert_eq!(app_block(&running, ME), Some(ItemHint::AppRunning));
     }
 
     #[test]

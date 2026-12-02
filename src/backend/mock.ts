@@ -62,7 +62,6 @@ interface Demo {
 const BLOCKING_HINTS: readonly ItemHint[] = [
   "appleApp",
   "appRunning",
-  "appNeedsAdmin",
   "appOtherAccount",
   "dockerUsageUnknown",
   "ownerRunning",

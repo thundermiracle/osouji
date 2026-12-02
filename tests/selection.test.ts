@@ -5,6 +5,7 @@ import {
   CATEGORY_INFO,
   dateColumn,
   defaultSort,
+  HINT_INFO,
   issueMessage,
   itemTitle,
   refusalMessage,
@@ -74,6 +75,19 @@ describe("apps", () => {
 
   it("names apps without .app", () => {
     expect(itemTitle(apps[0])).toBe("Old");
+  });
+
+  it("lets apps that need an administrator be picked, saying Finder asks for the password", () => {
+    const store = item("/Applications/Store.app", {
+      category: "applications",
+      lastUsedMs: now - 200 * DAY_MS,
+      hint: "appNeedsAdmin",
+    });
+    expect(idsOlderThan(removableItems([store]), 90, now, dateColumn("applications").of)).toEqual([
+      "/Applications/Store.app",
+    ]);
+    expect(HINT_INFO.appNeedsAdmin.explanation).toContain("Finder が管理者のパスワードを求めます");
+    expect(HINT_INFO.appNeedsAdmin.explanation).toContain("この Mac にないアカウント");
   });
 });
 

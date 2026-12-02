@@ -19,7 +19,10 @@ const REASONS: Record<FailureReason, string> = {
   permissionDenied: "macOS に拒否されました。使用中か、権限が足りません。",
   running: "起動中のため削除しませんでした。終了してからもう一度試してください。",
   inUse: "使用中のため削除しませんでした。",
-  notRemovable: "管理者権限が必要か、別のアカウントのアプリです。Finder から削除してください。",
+  notRemovable: "Apple のアプリか、別のアカウントのアプリです。Finder から削除してください。",
+  cancelled: "管理者のパスワードが入力されなかったため、削除しませんでした。",
+  automationDenied:
+    "Osouji が Finder を操作することが許可されていません。システム設定の「プライバシーとセキュリティ」→「オートメーション」で、Osouji の「Finder」をオンにしてください。",
   relatedNotRemoved: "アプリはゴミ箱に入れましたが、関連ファイルの一部が残りました。",
   failed: "削除できませんでした。",
 };

@@ -21,6 +21,7 @@ fn candidates(tool: Tool, home: &Path) -> Vec<PathBuf> {
             PathBuf::from("/usr/local/bin/brew"),
         ],
         Tool::Hdiutil => vec![PathBuf::from("/usr/bin/hdiutil")],
+        Tool::Osascript => vec![PathBuf::from("/usr/bin/osascript")],
     }
 }
 
@@ -28,8 +29,8 @@ fn candidates(tool: Tool, home: &Path) -> Vec<PathBuf> {
 const SEARCH_PATH: &str = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 
 /// Runs the installed tools. While the app looks at a test folder, Docker and Homebrew count as
-/// not installed, so trying it out never touches the real ones. hdiutil stays: it's only asked
-/// to detach disk images that lie in the folder being cleaned.
+/// not installed, so trying it out never touches the real ones. hdiutil and osascript stay:
+/// they're only asked about disk images and apps that lie in the folder being cleaned.
 pub struct SystemTools {
     home: PathBuf,
     fixture_mode: bool,
@@ -44,7 +45,7 @@ impl SystemTools {
     }
 
     fn locate(&self, tool: Tool) -> io::Result<PathBuf> {
-        if self.fixture_mode && tool != Tool::Hdiutil {
+        if self.fixture_mode && matches!(tool, Tool::Docker | Tool::Brew) {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
                 "tools aren't used with a test folder",
