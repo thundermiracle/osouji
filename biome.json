@@ -19,6 +19,6 @@
     }
   },
   "files": {
-    "includes": ["**", "!dist", "!src-tauri"]
+    "includes": ["**", "!dist", "!src-tauri", "!CHANGELOG.md"]
   }
 }
