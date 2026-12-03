@@ -1,0 +1,14 @@
+version: 2
+updates:
+  # The workflows pin each action to a commit; this moves the pins to new releases, all in one
+  # pull request a month.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns:
+          - "*"
