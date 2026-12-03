@@ -1,9 +1,15 @@
 name: macOS DMG Packaging
 
-# One DMG for both Apple silicon and Intel Macs. Release Please calls this for each release; run
-# it by hand to get the DMG as an artifact without releasing.
+# One DMG for both Apple silicon and Intel Macs. Release Please calls this for each release. Run
+# it by hand to get the DMG as an artifact without releasing, or with a release's tag to attach the
+# DMG to that release again.
 on:
   workflow_dispatch:
+    inputs:
+      tag_name:
+        description: The release to attach the DMG to; leave it empty to only build it
+        required: false
+        type: string
   workflow_call:
     inputs:
       tag_name:
