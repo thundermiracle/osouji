@@ -63,3 +63,7 @@ OSOUJI_HOME=/tmp/osouji-fixture pnpm tauri:dev
 ```
 
 main に push すると、Release Please がリリースのプルリクエストを作ります。それをマージすると、DMG 付きのリリースができます。
+
+## ライセンス
+
+[MIT](LICENSE)
