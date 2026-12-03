@@ -1,5 +1,9 @@
 # Osouji
 
+<p align="center">
+  <img src="src-tauri/icons/icon.svg" alt="Osouji のアイコン" width="96" height="96" />
+</p>
+
 Mac の要らないファイルを探して、まとめてゴミ箱に入れるアプリです。
 
 ![スキャンしてから、開発ツールのキャッシュでおすすめの項目を選び、ゴミ箱に入れるまで](docs/demo.gif)
